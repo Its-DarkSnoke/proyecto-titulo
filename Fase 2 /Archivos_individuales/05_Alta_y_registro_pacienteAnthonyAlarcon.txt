@@ -1,0 +1,248 @@
+ALTA Y ACCESO DE PACIENTES — CÓDIGO REGISTRADO EN LAS CONVERSACIONES
+
+Estas plantillas son las versiones que aparecen como archivos añadidos/modificados en el historial del chat de rediseño. No están en la copia actual de Desktop/publicacion; se incluyen aquí como código histórico conversado, no como archivos confirmados en la entrega final.
+ALTA Y ACCESO DE PACIENTES — CÓDIGO REGISTRADO EN LAS CONVERSACIONES
+
+Las plantillas y rutas siguientes aparecen en el historial del chat de rediseño. Estas vistas no están presentes en la copia actual de Desktop/publicacion; se incluyen como código histórico de las iteraciones conversadas. La ruta vigente en la copia actual redirige a Mi agenda, por lo que revisa cuál versión corresponde a la entrega antes de pegarla.
+
+============================================================================
+ARCHIVO: templates/nuevo_paciente_v3.html
+============================================================================
+{% extends 'base_v3.html' %}
+{% block contenido %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='nuevo_paciente.css') }}">
+  <section class="tarjeta estrecha alta-paciente">
+    <a class="enlace" href="{{ url_for('panel_doctor') }}">← Mis pacientes</a>
+    <p class="etiqueta">ALTA DE PACIENTE</p>
+    <h1>Registrar paciente</h1>
+    <p>Si ya existe una ficha con el mismo RUT y correo, se vinculará sin duplicarla ni modificar sus datos. Si aún no tiene acceso, la contraseña ingresada será su contraseña inicial; entrégala por un medio privado.</p>
+    <form method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>RUT<input name="rut" required maxlength="12" placeholder="12345678-5" value="{{ request.form.get('rut','') }}"></label>
+      <label>Nombre completo<input name="nombre" required minlength="3" maxlength="100" value="{{ request.form.get('nombre','') }}"></label>
+      <label>Edad<input type="number" name="edad" min="0" max="120" required value="{{ request.form.get('edad','') }}"></label>
+      <label>Correo del paciente<input type="email" name="correo" required maxlength="254" value="{{ request.form.get('correo','') }}"></label>
+      <label>Contraseña para el paciente<input type="password" name="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+      <label>Confirmar contraseña<input type="password" name="confirmacion" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+      <small>Usa al menos 12 caracteres. Entrégala al paciente por un medio privado.</small>
+      <button class="boton ancho">Crear cuenta del paciente</button>
+    </form>
+  </section>
+{% endblock %}
+
+============================================================================
+ARCHIVO: static/nuevo_paciente.css
+============================================================================
+.alta-paciente{margin-top:12px;border:1px solid #dceae8;border-radius:20px;background:rgba(255,255,255,.97);box-shadow:0 14px 34px rgba(25,57,72,.07)}
+.alta-paciente>.enlace{display:inline-flex;align-items:center;min-height:36px;margin-bottom:7px;padding:0 11px;border:1px solid #d9eae5;border-radius:9px;color:#087c83;background:#f1f8f5;font-size:12px;text-decoration:none;transition:border-color .18s,background .18s,transform .18s}
+.alta-paciente>.enlace:hover{transform:translateX(-2px);border-color:#b9dbd3;background:#eaf6f1}
+.alta-paciente>.etiqueta{color:#087c83}.alta-paciente h1{color:#173f4b;letter-spacing:-.045em}.alta-paciente>p:not(.etiqueta){color:#637d86}
+.alta-paciente label{color:#3d5e68;font-weight:650}.alta-paciente input{border-color:#d8e5e7;border-radius:10px;color:#234752;background:#fbfdfd}
+.alta-paciente input:focus{outline:none;border-color:#55aaa2;box-shadow:0 0 0 4px rgba(8,124,131,.11)}.alta-paciente small{color:#71868e}
+.alta-paciente button.boton{background:linear-gradient(135deg,#138d86,#08747c);box-shadow:0 7px 16px rgba(8,124,131,.16);transition:transform .18s,box-shadow .18s,filter .18s}
+.alta-paciente button.boton:hover{transform:translateY(-2px);filter:brightness(1.03);box-shadow:0 11px 22px rgba(8,124,131,.22)}
+.alta-paciente button.boton:active{transform:translateY(0) scale(.99)}.alta-paciente :focus-visible{outline:3px solid #55aaa2;outline-offset:3px}
+@media(max-width:650px){.alta-paciente{margin-top:0}}
+@media(prefers-reduced-motion:reduce){.alta-paciente *,.alta-paciente *::before,.alta-paciente *::after{transition-duration:.01ms!important}}
+
+============================================================================
+ARCHIVO: templates/registro_paciente.html
+============================================================================
+{% extends 'auth_base.html' %}
+{% block titulo %}Crear cuenta de paciente · OncoPredict{% endblock %}
+{% block contenido %}
+<section class="formulario registro-paciente" aria-labelledby="titulo-registro">
+  <a class="volver" href="{{ url_for('login', rol='paciente') }}"><span aria-hidden="true">←</span> Ya tengo una cuenta</a>
+  <div class="acceso-rol"><span class="rol-icono" aria-hidden="true">{% include 'auth_icono.html' %}</span>REGISTRO DE PACIENTES</div>
+  <h2 id="titulo-registro">Crea tu cuenta.</h2>
+  <p class="descripcion">Ingresa tus datos para acceder a tu espacio y consultar los resultados que publique tu doctor.</p>
+  {% for mensaje in get_flashed_messages() %}<div class="error-acceso" role="alert">{{ mensaje }}</div>{% endfor %}
+  <form method="post" autocomplete="on">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="registro-datos">
+      <div><label for="rut">RUT</label><input id="rut" name="rut" type="text" inputmode="text" autocomplete="off" maxlength="12" placeholder="12345678-5" pattern="[0-9]{7,8}-[0-9Kk]" value="{{ request.form.get('rut','') }}" required></div>
+      <div><label for="edad">Edad</label><input id="edad" name="edad" type="number" min="0" max="120" inputmode="numeric" value="{{ request.form.get('edad','') }}" required></div>
+    </div>
+    <label for="nombre">Nombre completo</label><input id="nombre" name="nombre" type="text" minlength="3" maxlength="100" autocomplete="name" value="{{ request.form.get('nombre','') }}" required>
+    <label for="correo">Correo electrónico</label><input id="correo" name="correo" type="email" maxlength="254" autocomplete="email" placeholder="nombre@correo.cl" value="{{ request.form.get('correo','') }}" required>
+    <label for="password">Crea una contraseña</label><input id="password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" aria-describedby="ayuda-clave" required>
+    <small id="ayuda-clave" class="ayuda-campo">Usa al menos 12 caracteres.</small>
+    <label for="confirmacion">Confirma tu contraseña</label><input id="confirmacion" name="confirmacion" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+    <p class="registro-nota">Si el RUT o correo ya está asociado a una ficha, la clínica deberá verificar el acceso para proteger esa información.</p>
+    <button class="ingresar" type="submit">Crear cuenta de paciente <span aria-hidden="true">→</span></button>
+  </form>
+  <div class="ayuda"><strong>¿Eres profesional de salud?</strong><p>El acceso de doctores se habilita por separado y no puede crearse desde este formulario.</p></div>
+</section>
+{% endblock %}
+
+============================================================================
+ARCHIVO: static/registro_paciente.css
+============================================================================
+.enlace-registro-inicio,.enlace-registro-login{display:flex;align-items:center;justify-content:space-between;gap:12px;color:#087c83;font-size:12px;font-weight:600;text-decoration:none}
+.enlace-registro-inicio{margin:17px 3px 0;padding:13px 15px;border:1px solid #d8e9e5;border-radius:10px;background:linear-gradient(120deg,#f6fbf8,#fff)}
+.enlace-registro-inicio:hover,.enlace-registro-login:hover{color:#075f66;text-decoration:underline;text-underline-offset:3px}
+.enlace-registro-login{justify-content:flex-start;flex-wrap:wrap;margin-top:18px;padding:12px 0}.enlace-registro-login strong{font-weight:700}
+.registro-paciente{max-width:470px;padding-block:8px}.registro-paciente h2{margin-bottom:11px}.registro-paciente .descripcion{margin-bottom:18px}
+.registro-paciente form label{display:block;margin:14px 0 7px;font-size:11px;font-weight:650;color:#314d5a}
+.registro-paciente form input:not([type=hidden]){width:100%;min-height:46px;border:1px solid #dbe4e7;border-radius:9px;padding:12px 13px;color:#213e4a;background:#fff;font:13px 'Segoe UI',Arial,sans-serif;transition:border-color .18s,box-shadow .18s}
+.registro-paciente form input:focus{outline:none;border-color:#087c83;box-shadow:0 0 0 3px #087c8317}
+.registro-paciente .registro-datos{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(100px,.75fr);gap:14px}.registro-paciente .registro-datos label{margin-top:5px}
+.registro-paciente .ayuda-campo{display:block;margin-top:5px;color:#71858e;font-size:10px}
+.registro-paciente .registro-nota{margin:15px 0 0;padding:11px 13px;border:1px solid #e4ecee;border-radius:10px;background:#f7faf9;color:#617780;font-size:10px;line-height:1.6}
+.registro-paciente .ingresar{margin-top:16px}.registro-paciente .ayuda{margin-top:19px;padding-top:16px}
+@media(max-width:450px){.registro-paciente .registro-datos{grid-template-columns:minmax(0,1fr) 100px;gap:10px}.registro-paciente{padding-block:0}}
+
+============================================================================
+ARCHIVO: portal.py — ruta histórica de alta desde el panel del doctor
+============================================================================
+@app.route('/doctor/pacientes/nuevo', methods=['GET', 'POST'])
+@requiere('doctor')
+def nuevo_paciente():
+    if request.method == 'POST':
+        rut = ''.join(request.form.get('rut', '').split()).upper().replace('.', '')
+        nombre = unicodedata.normalize('NFC', ' '.join(request.form.get('nombre', '').split()))
+        correo = request.form.get('correo', '').strip().lower()
+        edad_texto = request.form.get('edad', '').strip()
+        password = request.form.get('password', '')
+        confirmacion = request.form.get('confirmacion', '')
+        datos_validos = (
+            rut_valido(rut) and nombre_valido(nombre) and len(nombre.split()) >= 2
+            and correo_valido(correo) and edad_texto.isascii() and edad_texto.isdigit()
+            and len(edad_texto) <= 3 and 0 <= int(edad_texto) <= 120
+            and 12 <= len(password) <= 128 and hmac.compare_digest(password, confirmacion)
+        )
+        if not datos_validos:
+            flash('Revisa RUT, nombre y apellido, correo, edad (0–120) y contraseña (12–128 caracteres; ambas deben coincidir).')
+        else:
+            try:
+                with db():
+                    with db().cursor() as cursor:
+                        cursor.execute('''SELECT id FROM public.pacientes
+                            WHERE regexp_replace(upper(btrim(rut)), '[.[:space:]]', '', 'g')=%s
+                               OR lower(btrim(correo))=%s LIMIT 1''', (rut, correo))
+                        if cursor.fetchone():
+                            flash('Ya existe una ficha con ese RUT o correo. Busca al paciente en tu panel o gestiona su incorporación desde una cita confirmada.')
+                            return render_template('nuevo_paciente_v3.html')
+                        cursor.execute('''INSERT INTO public.pacientes
+                            (rut,nombre,edad,correo,password_hash)
+                            VALUES (%s,%s,%s,%s,%s) RETURNING id''',
+                            (rut,nombre,int(edad_texto),correo,generate_password_hash(password)))
+                        paciente_id = cursor.fetchone()[0]
+                        cursor.execute('''INSERT INTO public.doctor_paciente
+                            (doctor_id,paciente_id) VALUES (%s,%s)''',
+                            (g.cuenta['id'],paciente_id))
+            except IntegrityError:
+                flash('No se pudo crear la ficha porque el RUT o correo ya está registrado. Verifica los datos o busca al paciente en tu panel.')
+                return render_template('nuevo_paciente_v3.html')
+        if not datos_validos:
+            return render_template('nuevo_paciente_v3.html')
+        flash('Cuenta de paciente creada y vinculada a tu atención.')
+        return redirect(url_for('ficha_doctor', paciente_id=paciente_id))
+    return render_template('nuevo_paciente_v3.html')
+
+NOTA: En iteraciones posteriores esta ruta se reemplazó por una redirección a Mi agenda para habilitar cuentas después de una cita con pago aprobado. Otra iteración añadió el manejo de fichas ya existentes, evitando duplicarlas. La copia actual de publicacion/portal.py contiene esa redirección, no esta versión histórica.
+
+============================================================================
+ITERACIÓN POSTERIOR: VINCULAR FICHA EXISTENTE SIN DUPLICARLA
+Archivo: portal.py — variante conversada del flujo de alta del doctor
+============================================================================
+
+En esta revisión, antes de insertar una cuenta nueva, se buscaba una ficha que coincidiera simultáneamente en RUT y correo. Si ya existía y no estaba asignada a otro doctor, se vinculaba sin modificar sus datos personales; si tenía otra vinculación profesional, el sistema pedía coordinarlo con la clínica. Esta fue una iteración posterior y no es la ruta que aparece en la copia actual.
+
+Fragmento de lógica registrado en el chat:
+
+cursor.execute('''SELECT p.id,p.password_hash,
+        EXISTS(SELECT 1 FROM public.doctor_paciente dp
+            WHERE dp.paciente_id=p.id AND dp.doctor_id=%s),
+        EXISTS(SELECT 1 FROM public.doctor_paciente dp
+            WHERE dp.paciente_id=p.id AND dp.doctor_id<>%s)
+    FROM public.pacientes p
+    WHERE regexp_replace(upper(btrim(p.rut)), '[.[:space:]]', '', 'g')=%s
+      AND lower(btrim(p.correo))=%s
+    FOR UPDATE OF p''',
+    (g.cuenta['id'],g.cuenta['id'],rut,correo))
+paciente_existente = cursor.fetchone()
+if paciente_existente:
+    paciente_id = paciente_existente[0]
+    acceso_preexistente = paciente_existente[1] is not None
+    ya_vinculado = paciente_existente[2]
+    vinculado_a_otro = paciente_existente[3]
+    if vinculado_a_otro and not ya_vinculado:
+        flash('Esta ficha ya está vinculada a otro profesional. Contacta a la clínica para coordinar el acceso.')
+        return render_template('nuevo_paciente_v3.html')
+    if not ya_vinculado:
+        cursor.execute('''INSERT INTO public.doctor_paciente
+            (doctor_id,paciente_id) VALUES (%s,%s) ON CONFLICT DO NOTHING''',
+            (g.cuenta['id'],paciente_id))
+    if not acceso_preexistente:
+        cursor.execute('UPDATE public.pacientes SET password_hash=%s WHERE id=%s',
+            (generate_password_hash(password),paciente_id))
+    ficha_preexistente = True
+else:
+    cursor.execute('''SELECT id FROM public.pacientes
+        WHERE regexp_replace(upper(btrim(rut)), '[.[:space:]]', '', 'g')=%s
+           OR lower(btrim(correo))=%s LIMIT 1''', (rut, correo))
+    if cursor.fetchone():
+        flash('El RUT y el correo no coinciden con la misma ficha existente. Verifica ambos datos para proteger la información del paciente.')
+        return render_template('nuevo_paciente_v3.html')
+    # Si no hay una ficha previa, se inserta el paciente y se vincula al doctor.
+    cursor.execute('''INSERT INTO public.pacientes
+        (rut,nombre,edad,correo,password_hash)
+        VALUES (%s,%s,%s,%s,%s) RETURNING id''',
+        (rut,nombre,int(edad_texto),correo,generate_password_hash(password)))
+    paciente_id = cursor.fetchone()[0]
+    cursor.execute('''INSERT INTO public.doctor_paciente
+        (doctor_id,paciente_id) VALUES (%s,%s)''',
+        (g.cuenta['id'],paciente_id))
+
+============================================================================
+ITERACIÓN DE REGISTRO AUTÓNOMO DEL PACIENTE
+Archivo: portal.py — ruta /registro/paciente registrada en el chat
+============================================================================
+
+Esta variante permitió que el paciente creara su cuenta desde el portal. Se validaban RUT, nombre, correo, edad y coincidencia de contraseñas; luego se guardaba la cuenta en PostgreSQL y se iniciaba la sesión del paciente.
+
+@app.route('/registro/paciente', methods=['GET', 'POST'])
+def registro_paciente():
+    """Permite crear cuentas únicamente en el espacio de pacientes."""
+    if session.get('id'):
+        return redirect(url_for('inicio'))
+    if request.method == 'POST':
+        rut = ''.join(request.form.get('rut', '').split()).upper().replace('.', '')
+        nombre = unicodedata.normalize('NFC', ' '.join(request.form.get('nombre', '').split()))
+        correo = request.form.get('correo', '').strip().lower()
+        edad_texto = request.form.get('edad', '').strip()
+        password = request.form.get('password', '')
+        confirmacion = request.form.get('confirmacion', '')
+        datos_validos = (
+            rut_valido(rut) and nombre_valido(nombre) and correo_valido(correo)
+            and edad_texto.isascii() and edad_texto.isdigit()
+            and 0 <= int(edad_texto) <= 120
+            and 12 <= len(password) <= 128
+            and hmac.compare_digest(password, confirmacion)
+        )
+        if not datos_validos:
+            flash('Revisa tus datos. Usa un RUT válido, nombre y apellido, correo válido, edad entre 0 y 120 y una contraseña de 12 a 128 caracteres que coincida con la confirmación.')
+        else:
+            try:
+                with db():
+                    with db().cursor() as cursor:
+                        cursor.execute('''SELECT id FROM public.pacientes
+                            WHERE regexp_replace(upper(btrim(rut)), '[.[:space:]]', '', 'g')=%s
+                               OR lower(btrim(correo))=%s LIMIT 1''', (rut, correo))
+                        if cursor.fetchone():
+                            flash('El RUT o correo ya está asociado a una ficha. Inicia sesión o contacta a la clínica para verificar el acceso a esa ficha.')
+                            return render_template('registro_paciente.html', rol='paciente')
+                        cursor.execute('''INSERT INTO public.pacientes
+                            (rut,nombre,edad,correo,password_hash)
+                            VALUES (%s,%s,%s,%s,%s) RETURNING id''',
+                            (rut,nombre,int(edad_texto),correo,generate_password_hash(password)))
+                        paciente_id = cursor.fetchone()[0]
+            except IntegrityError:
+                flash('No se pudo crear la cuenta porque el RUT o correo ya está registrado. Inicia sesión o contacta a la clínica para verificar el acceso a esa ficha.')
+                return render_template('registro_paciente.html', rol='paciente')
+            session.clear()
+            session.update(id=paciente_id, rol='paciente')
+            flash('Tu cuenta de paciente fue creada. Ya puedes consultar tu espacio y reservar una atención.')
+            return redirect(url_for('panel_paciente'))
+    return render_template('registro_paciente.html', rol='paciente')

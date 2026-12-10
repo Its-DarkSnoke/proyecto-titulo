@@ -1,0 +1,199 @@
+PORTAL INICIAL DOCTOR/PACIENTE
+ARCHIVO: templates/dashboard.html (prototipo de Capstone)
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema Predictivo Oncológico</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f4f7fe; }
+        .portal-nav { position:fixed; z-index:30; top:18px; left:50%; transform:translateX(-50%); display:flex; gap:4px; padding:5px; border:1px solid #e5eaf3; border-radius:14px; background:#fff; box-shadow:0 8px 24px #1e3a5f12; }
+        .portal-nav button { border:0; border-radius:10px; padding:10px 16px; background:transparent; color:#64748b; font:600 13px Inter,sans-serif; cursor:pointer; transition:all .2s; }
+        .portal-nav button[aria-selected="true"] { background:#2563eb; color:#fff; box-shadow:0 3px 8px #2563eb35; }
+        .portal-view { transition:opacity .22s ease,transform .22s ease; }
+        .portal-view[hidden] { display:none; }
+        .patient-page { min-height:100vh; padding:100px 24px 48px; }
+        .patient-layout { max-width:1050px; margin:auto; display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:64px; }
+        .patient-card { background:#fff; border:1px solid #edf0f6; border-radius:26px; padding:34px; box-shadow:0 18px 50px -30px #33415540; }
+        .patient-card label { display:block; color:#475569; font-size:13px; font-weight:600; margin:0 0 8px; }
+        .patient-card input { width:100%; box-sizing:border-box; min-height:49px; border:1px solid #e2e8f0; border-radius:12px; background:#f8fafc; padding:12px 14px; color:#1f2937; font:14px Inter,sans-serif; transition:border-color .2s,box-shadow .2s; }
+        .patient-card input:focus { outline:none; border-color:#2563eb; box-shadow:0 0 0 3px #2563eb1a; background:#fff; }
+        .patient-field { margin:0 0 19px; }
+        .patient-submit { width:100%; min-height:51px; margin-top:8px; border:0; border-radius:12px; background:#2563eb; color:#fff; font:600 14px Inter,sans-serif; cursor:pointer; transition:background .2s,transform .2s; }
+        .patient-submit:hover { background:#1d4ed8; transform:translateY(-1px); }
+        .patient-success { display:none; margin:0 0 20px; padding:14px; border:1px solid #bbf7d0; border-radius:12px; background:#f0fdf4; color:#166534; font-size:13px; line-height:1.6; }
+        .patient-success.show { display:block; }
+        @media(max-width:760px) { .patient-layout { grid-template-columns:1fr; gap:28px; max-width:520px; } .patient-copy { text-align:center; } .patient-copy .patient-note { margin:auto; } }
+        @media(max-width:560px) { .portal-nav { top:auto; bottom:14px; } .portal-nav button { padding:10px 14px; } .patient-page { padding:40px 16px 88px; } .patient-card { padding:25px 20px; } }
+    </style>
+    <style>
+        .field-error { color:#b91c1c; font-size:12px; line-height:1.5; margin-top:6px; }
+        input[aria-invalid="true"] { border-color:#dc2626; }
+    </style>
+</head>
+<body class="text-gray-800">
+    <nav class="portal-nav" aria-label="Seleccionar portal" role="tablist">
+        <button type="button" role="tab" id="tab-doctor" aria-controls="doctor-view" aria-selected="true">🩺 Inicio Doctor</button>
+        <button type="button" role="tab" id="tab-paciente" aria-controls="patient-view" aria-selected="false">📅 Paciente</button>
+    </nav>
+
+    <section id="patient-view" class="portal-view patient-page" role="tabpanel" aria-labelledby="tab-paciente" hidden>
+        <div class="patient-layout">
+            <div class="patient-copy">
+                <span class="inline-flex items-center gap-2 border border-blue-100 bg-blue-50 rounded-full px-3 py-2 text-xs font-semibold text-blue-600"><span class="w-2 h-2 rounded-full bg-blue-600"></span>Agenda de atención</span>
+                <h1 class="text-4xl md:text-5xl font-bold tracking-tight text-gray-800 mt-6 mb-4">Tu salud merece<br><span class="text-blue-600">tiempo y cuidado.</span></h1>
+                <p class="patient-note text-gray-500 leading-7 max-w-md">Completa tus datos para solicitar una hora de atención. El equipo médico se pondrá en contacto contigo para confirmar los detalles.</p>
+                <div class="mt-8 flex items-center gap-3 text-sm text-gray-500"><span class="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 grid place-items-center">🔒</span> Tus datos se usan para gestionar tu solicitud de hora.</div>
+            </div>
+            <div class="patient-card">
+                <div class="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 grid place-items-center text-xl mb-5">✚</div>
+                <h2 class="text-2xl font-bold tracking-tight mb-2">Solicita tu hora</h2>
+                <p class="text-sm text-gray-500 mb-6">Ingresa tus datos de contacto para agendar.</p>
+                <div id="booking-success" class="patient-success" role="status" aria-live="polite"></div>
+                <form id="booking-form">
+                    <div class="patient-field"><label for="patient-name">Nombre completo</label><input id="patient-name" name="nombre" autocomplete="name" placeholder="Ej. Camila González" required maxlength="100"></div>
+                    <div class="patient-field"><label for="patient-phone">Número de celular</label><input id="patient-phone" name="telefono" type="tel" autocomplete="tel" inputmode="tel" placeholder="+56 9 1234 5678" required maxlength="20"></div>
+                    <div class="patient-field"><label for="patient-age">Edad</label><input id="patient-age" name="edad" type="number" min="1" max="120" inputmode="numeric" placeholder="Ingresa tu edad" required></div>
+                    <button class="patient-submit" type="submit">Agendar cita <span aria-hidden="true">→</span></button>
+                    <p class="text-xs text-gray-400 text-center mt-4">Al continuar, solicitas que te contactemos para coordinar tu atención.</p>
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <div id="doctor-view" class="portal-view flex min-h-screen" role="tabpanel" aria-labelledby="tab-doctor">
+
+    <!-- SIDEBAR -->
+    <aside class="w-64 bg-white shadow-xl flex flex-col justify-between z-10 relative">
+        <div class="p-8">
+            <h1 class="text-3xl font-extrabold text-blue-600 tracking-tight mb-10">OncoPredict</h1>
+            <nav class="space-y-3">
+                <a href="#" class="flex items-center py-3 px-4 bg-blue-50 text-blue-600 rounded-xl font-semibold transition-colors">
+                    <span class="mr-3">🩺</span> Ingresar Paciente
+                </a>
+                <a href="#" class="flex items-center py-3 px-4 text-gray-500 hover:bg-gray-50 rounded-xl font-medium transition-colors">
+                    <span class="mr-3">📁</span> Historial
+                </a>
+            </nav>
+        </div>
+        <div class="p-8 border-t border-gray-100">
+            <div class="flex items-center mb-4">
+                <div class="w-10 h-10 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold mr-3">D</div>
+                <div class="overflow-hidden">
+                    <p class="text-sm font-semibold text-gray-800 truncate" title="{{ correo_medico }}">{{ correo_medico }}</p>
+                    <p class="text-xs text-gray-400">Oncología</p>
+                </div>
+            </div>
+            <a href="/logout" class="text-sm text-red-500 font-semibold hover:text-red-700">Cerrar Sesión</a>
+        </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="flex-1 p-10 overflow-y-auto">
+        
+        <!-- Encabezado -->
+        <header class="mb-10 flex justify-between items-center">
+            <div>
+                <h2 class="text-3xl font-bold text-gray-800">Sistema Predictivo Oncológico</h2>
+                <p class="text-gray-500 mt-1">Ingresa los datos del paciente y biometrías para ejecutar la clasificación.</p>
+            </div>
+        </header>
+
+        <!-- Tarjetas -->
+        <div class="grid grid-cols-1 xl:grid-cols-3 gap-8">
+            
+            <!-- FORMULARIO -->
+            <div class="xl:col-span-2 bg-white p-8 rounded-3xl shadow-sm border border-gray-100">
+                <form action="/predecir" method="POST">
+                    
+                    <h4 class="text-lg font-semibold text-blue-600 mb-4 border-b border-gray-100 pb-2">1. Ficha del Paciente</h4>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                        <div>
+                            <label for="rut" class="block text-sm font-medium text-gray-600 mb-2">RUT Documento</label>
+                            <input type="text" name="rut" placeholder="Ej: 12345678-5" class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all" required id="rut" maxlength="10" value="{{ valores.get('rut', '') if valores is defined else '' }}" aria-describedby="error-rut" aria-invalid="{{ 'true' if errores is defined and errores.get('rut') else 'false' }}">
+<p class="field-error" id="error-rut" aria-live="polite">{{ errores.get('rut', '') if errores is defined else '' }}</p>
+                        </div>
+                        <div>
+                            <label for="nombre" class="block text-sm font-medium text-gray-600 mb-2">Nombre Completo</label>
+                            <input type="text" name="nombre" placeholder="Nombre del paciente" class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all" required id="nombre" maxlength="100" autocomplete="name" value="{{ valores.get('nombre', '') if valores is defined else '' }}" aria-describedby="error-nombre" aria-invalid="{{ 'true' if errores is defined and errores.get('nombre') else 'false' }}">
+<p class="field-error" id="error-nombre" aria-live="polite">{{ errores.get('nombre', '') if errores is defined else '' }}</p>
+                        </div>
+                        <div>
+                            <label for="edad" class="block text-sm font-medium text-gray-600 mb-2">Edad</label>
+                            <input type="text" name="edad" placeholder="Años" class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all" required id="edad" inputmode="numeric" maxlength="3" value="{{ valores.get('edad', '') if valores is defined else '' }}" aria-describedby="error-edad" aria-invalid="{{ 'true' if errores is defined and errores.get('edad') else 'false' }}">
+<p class="field-error" id="error-edad" aria-live="polite">{{ errores.get('edad', '') if errores is defined else '' }}</p>
+                        </div>
+                    </div>
+
+                    <h4 class="text-lg font-semibold text-blue-600 mb-4 border-b border-gray-100 pb-2">2. Biometría del Tumor</h4>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <label for="radio_medio" class="block text-sm font-medium text-gray-600 mb-2">Radio Medio</label>
+                            <input type="text" name="radio_medio" placeholder="Ej: 17.99" class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all" required id="radio_medio" inputmode="decimal" value="{{ valores.get('radio_medio', '') if valores is defined else '' }}" aria-describedby="error-radio_medio" aria-invalid="{{ 'true' if errores is defined and errores.get('radio_medio') else 'false' }}">
+<p class="field-error" id="error-radio_medio" aria-live="polite">{{ errores.get('radio_medio', '') if errores is defined else '' }}</p>
+                        </div>
+                        <div>
+                            <label for="textura_media" class="block text-sm font-medium text-gray-600 mb-2">Textura Media</label>
+                            <input type="text" name="textura_media" placeholder="Ej: 10.38" class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all" required id="textura_media" inputmode="decimal" value="{{ valores.get('textura_media', '') if valores is defined else '' }}" aria-describedby="error-textura_media" aria-invalid="{{ 'true' if errores is defined and errores.get('textura_media') else 'false' }}">
+<p class="field-error" id="error-textura_media" aria-live="polite">{{ errores.get('textura_media', '') if errores is defined else '' }}</p>
+                        </div>
+                        <div>
+                            <label for="perimetro_medio" class="block text-sm font-medium text-gray-600 mb-2">Perímetro Medio</label>
+                            <input type="text" name="perimetro_medio" placeholder="Ej: 122.8" class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all" required id="perimetro_medio" inputmode="decimal" value="{{ valores.get('perimetro_medio', '') if valores is defined else '' }}" aria-describedby="error-perimetro_medio" aria-invalid="{{ 'true' if errores is defined and errores.get('perimetro_medio') else 'false' }}">
+<p class="field-error" id="error-perimetro_medio" aria-live="polite">{{ errores.get('perimetro_medio', '') if errores is defined else '' }}</p>
+                        </div>
+                        <div>
+                            <label for="area_media" class="block text-sm font-medium text-gray-600 mb-2">Área Media</label>
+                            <input type="text" name="area_media" placeholder="Ej: 1001.0" class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all" required id="area_media" inputmode="decimal" value="{{ valores.get('area_media', '') if valores is defined else '' }}" aria-describedby="error-area_media" aria-invalid="{{ 'true' if errores is defined and errores.get('area_media') else 'false' }}">
+<p class="field-error" id="error-area_media" aria-live="polite">{{ errores.get('area_media', '') if errores is defined else '' }}</p>
+                        </div>
+                    </div>
+                    
+                    <button type="submit" class="mt-8 w-full bg-green-500 hover:bg-green-600 text-white font-bold py-4 px-4 rounded-xl transition duration-200 shadow-lg shadow-green-200">
+                        Ejecutar Modelo Predictivo
+                    </button>
+                </form>
+            </div>
+
+            <!-- RESULTADOS -->
+            <div class="bg-white p-8 rounded-3xl shadow-sm border border-gray-100 flex flex-col items-center justify-center text-center">
+                <h3 class="text-lg font-semibold text-gray-800 mb-6 w-full text-left">Diagnóstico</h3>
+                
+                <div class="w-32 h-32 bg-gray-50 rounded-full flex items-center justify-center mb-6 border-8 border-gray-100 shadow-inner">
+                    <span class="text-4xl">⏳</span>
+                </div>
+                
+                <h4 class="text-xl font-bold text-gray-400">Esperando datos</h4>
+                <p class="text-sm text-gray-400 mt-3 px-4">Completa el formulario del paciente y la biometría para evaluar el riesgo.</p>
+            </div>
+            
+        </div>
+    </main>
+<script src="{{ url_for('static', filename='validaciones.js') }}" defer></script>
+    </div>
+<script>
+    const portalTabs = [document.getElementById('tab-doctor'), document.getElementById('tab-paciente')];
+    const portalViews = [document.getElementById('doctor-view'), document.getElementById('patient-view')];
+    portalTabs.forEach((tab, index) => tab.addEventListener('click', () => {
+        portalTabs.forEach((item, i) => { item.setAttribute('aria-selected', String(i === index)); item.tabIndex = i === index ? 0 : -1; });
+        portalViews.forEach((view, i) => { view.hidden = i !== index; });
+        document.body.classList.toggle('bg-gray-50', index === 1);
+    }));
+    document.getElementById('booking-form').addEventListener('submit', event => {
+        event.preventDefault();
+        if (!event.currentTarget.reportValidity()) return;
+        const data = new FormData(event.currentTarget);
+        const success = document.getElementById('booking-success');
+        success.textContent = `¡Solicitud recibida, ${data.get('nombre')}! Nos contactaremos al ${data.get('telefono')} para coordinar tu hora.`;
+        success.classList.add('show');
+        event.currentTarget.reset();
+        success.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+</script>
+</body>
+</html>
+

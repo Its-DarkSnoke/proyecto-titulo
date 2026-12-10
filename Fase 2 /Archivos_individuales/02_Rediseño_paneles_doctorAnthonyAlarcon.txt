@@ -1,0 +1,1403 @@
+REDISEÑO DE PANELES DEL DOCTOR — MAMA Y PULMÓN
+
+============================================================================
+ARCHIVO: templates/dashboard_mama.html
+============================================================================
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Panel de mama · OncoPredict</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='dashboard_mama.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='dashboard_powerbi.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='polish.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='panel_pulmon_pulido.css') }}">
+    <script src="{{ url_for('static', filename='panel_pulmon_interacciones.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='app_navegacion.js') }}" defer></script>
+</head>
+  <body class="panel-mama panel-medico">
+    <aside class="lateral">
+      <a class="marca" href="{{ url_for('inicio') }}"><span class="marca-icono">+</span>OncoPredict<span class="marca-punto">.</span></a>
+      <div class="area">
+        ESPACIO MÉDICO
+      </div>
+      <nav aria-label="Navegación médica">
+        <a class="nav-activo" aria-current="page" href="{{ url_for('especialidad', tipo='mama') }}"><span aria-hidden="true">▦</span> Resumen general</a><a href="#powerbi"><span aria-hidden="true">◫</span> Análisis académico</a><a href="#pacientes"><span aria-hidden="true">♧</span> Mis pacientes</a><a href="{{ url_for('descargar_dashboard_powerbi', tipo='mama') }}"><span aria-hidden="true">⇩</span> Datos para Power BI</a><a href="{{ url_for('clinica.agenda_doctor') }}"><span aria-hidden="true">＋</span> Gestionar agenda</a>
+      </nav>
+      <div class="especialidad">
+        <span class="punto"></span>
+        <div>
+          Oncología de mama<small>Tu especialidad</small>
+        </div>
+      </div>
+      <button class="perfil perfil-logout" type="submit" form="form-cerrar-sesion" title="Cerrar sesión" aria-label="Cerrar sesión de {{ cuenta.nombre }}">
+        <span class="avatar">
+          {{ cuenta.nombre[:1]|upper }}
+        </span>
+        <span class="perfil-identidad">
+          <strong>{{ cuenta.nombre }}</strong><small>Doctor · Mama</small><span class="perfil-accion">Cerrar sesión <span aria-hidden="true">↗</span></span>
+        </span>
+      </button>
+      <form class="salir perfil-salir" id="form-cerrar-sesion" action="{{ url_for('salir') }}" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button>Cerrar sesión <span aria-hidden="true">↗</span></button>
+      </form>
+    </aside>
+    <div class="espacio">
+      <header class="barra">
+        <span>Área médica <span class="separador">/</span> <strong>Mama</strong></span><span class="cabecera-etiqueta">Historial de mi atención</span>
+      </header>
+      <main>
+        {% for mensaje in get_flashed_messages() %}
+          <div class="aviso" role="alert">
+            {{ mensaje }}
+          </div>
+        {% endfor %}
+        <section class="encabezado">
+          <div>
+            <p class="sobrelinea">RESUMEN GENERAL</p>
+            <h1>Tu espacio de atención.</h1>
+            <p>Actividad y resultados de tus evaluaciones de mama.</p>
+          </div>
+          <a class="boton" href="{{ url_for('clinica.agenda_doctor') }}"><span aria-hidden="true">＋</span> Gestionar agenda</a>
+        </section>
+        <div class="periodo">
+          <span><span class="punto"></span>Datos del doctor conectado</span><small>Actualizado: {{ resumen.actualizado }}</small>
+        </div>
+        <section class="indicadores" aria-label="Indicadores de todo el historial">
+          <a class="indicador indicador-enlace" href="#pacientes">
+            <span>Pacientes registrados</span><strong>{{ pacientes|length }}</strong><small>Fichas vinculadas a tu atención</small>
+          </a>
+          <a class="indicador indicador-enlace" href="#evaluaciones">
+            <span>Evaluaciones realizadas</span><strong>{{ resumen.totales.total }}</strong><small>{{ resumen.totales.pacientes_evaluados }} pacientes con evaluaciones</small>
+          </a>
+          <a class="indicador indicador-enlace" href="#evaluaciones">
+            <span>Resultados publicados</span><strong>{{ resumen.totales.publicadas }}</strong><small>Visibles para sus pacientes</small>
+          </a>
+          <a class="indicador indicador-enlace pendiente" href="#evaluaciones">
+            <span>Borradores por revisar</span><strong>{{ resumen.totales.borradores }}</strong><small>Sin publicar para el paciente</small>
+          </a>
+        </section>
+        <section class="tarjeta powerbi-entrega" id="powerbi" aria-labelledby="titulo-powerbi-mama">
+          <div>
+            <p class="sobrelinea">DATASET ACADÉMICO</p>
+            <h2 id="titulo-powerbi-mama">Análisis de muestras mamarias</h2>
+            <p>Compara diagnósticos y mediciones morfológicas en 569 muestras académicas.</p>
+          </div>
+          <div class="powerbi-acciones">
+            <a class="boton" href="{{ url_for('dashboard_interactivo', tipo='mama') }}">Abrir dashboard interactivo</a>
+            <a class="boton boton-secundario" href="{{ url_for('descargar_dashboard_powerbi', tipo='mama') }}">Descargar Power BI</a>
+          </div>
+        </section>
+        <section class="graficos" id="evaluaciones">
+          <article class="tarjeta actividad">
+            <div class="titulo-tarjeta">
+              <div>
+                <h2>Actividad de evaluaciones</h2>
+                <p>Últimos 6 meses · incluye el mes actual</p>
+              </div>
+              <span class="etiqueta">{{ resumen.actividad_total }} en el período</span>
+            </div>
+            {% if resumen.actividad_total %}
+              <div class="leyenda">
+                <span><i class="color-publicada"></i>Publicadas</span><span><i class="color-borrador"></i>Borradores</span>
+              </div>
+              <div
+                class="grafico-barras"
+                role="img"
+                aria-label="Evaluaciones por mes. Los valores exactos están en la tabla desplegable siguiente."
+              >
+                {% for mes in resumen.meses %}
+                  <div class="columna">
+                    <span class="valor">{{ mes.total }}</span>
+                    <div class="pista">
+                      <div class="barra-borrador" style="height:{{ mes.altura_borradores }}%">
+                      </div>
+                      <div class="barra-publicada" style="height:{{ mes.altura_publicadas }}%">
+                      </div>
+                    </div>
+                    <span class="mes">{{ mes.etiqueta }}</span>
+                  </div>
+                {% endfor %}
+              </div>
+            {% else %}
+              <div class="vacio-grafico">
+                <span aria-hidden="true">▥</span>
+                <h3>Todavía no hay actividad en este período</h3>
+                <p>Las evaluaciones que guardes aparecerán aquí.</p>
+              </div>
+            {% endif %}
+            <details>
+              <summary>Ver cantidades por mes</summary>
+              <div class="tabla-scroll">
+                <table>
+                  <caption>
+                    Conteo por fecha de evaluación, agrupado en UTC
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th>
+                        Mes
+                      </th>
+                      <th>
+                        Publicadas
+                      </th>
+                      <th>
+                        Borradores
+                      </th>
+                      <th>
+                        Total
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for mes in resumen.meses %}
+                      <tr>
+                        <th scope="row">
+                          {{ mes.etiqueta }}
+                        </th>
+                        <td>
+                          {{ mes.publicadas }}
+                        </td>
+                        <td>
+                          {{ mes.borradores }}
+                        </td>
+                        <td>
+                          {{ mes.total }}
+                        </td>
+                      </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          </article>
+          <article class="tarjeta distribucion">
+            <div class="titulo-tarjeta">
+              <div>
+                <h2>Resultados del modelo</h2>
+                <p>Todo tu historial · incluye borradores</p>
+              </div>
+            </div>
+            {% if resumen.totales.total %}
+              <p class="total-resultados"><strong>{{ resumen.totales.total }}</strong> evaluaciones</p>
+              <div
+                class="barra-distribucion"
+                role="img"
+                aria-label="Distribución de resultados. Cantidades y porcentajes detallados a continuación."
+              >
+                {% for categoria in resumen.categorias %}
+                  {% if categoria.cantidad %}
+                    <span class="segmento {{ categoria.clase }}" style="width:{{ categoria.porcentaje }}%"></span>
+                  {% endif %}
+                {% endfor %}
+              </div>
+              <ul class="categorias">
+                {% for categoria in resumen.categorias %}
+                  {% if categoria.clase != 'otros' or categoria.cantidad %}
+                    <li>
+                      <span><i class="{{ categoria.clase }}"></i>{{ categoria.etiqueta }}</span><strong>{{ categoria.cantidad }} <small>{{ categoria.porcentaje }}%</small></strong>
+                    </li>
+                  {% endif %}
+                {% endfor %}
+              </ul>
+            {% else %}
+              <div class="vacio-grafico">
+                <span aria-hidden="true">◷</span>
+                <h3>Sin resultados todavía</h3>
+                <p>Realiza una evaluación desde la ficha de un paciente.</p>
+              </div>
+            {% endif %}
+            <p class="nota">Se cuentan evaluaciones, no personas. Una persona puede tener varios resultados. La clasificación del modelo no equivale a un diagnóstico confirmado.</p>
+          </article>
+        </section>
+        <section class="tarjeta recientes">
+          <div class="titulo-tarjeta">
+            <div>
+              <h2>Últimas evaluaciones</h2>
+              <p>Las cinco más recientes de tu atención</p>
+            </div>
+          </div>
+          <div class="tabla-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>
+                    Paciente
+                  </th>
+                  <th>
+                    Resultado del modelo
+                  </th>
+                  <th>
+                    Estado
+                  </th>
+                  <th>
+                    Fecha (UTC)
+                  </th>
+                  <th>
+                    Acción
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for evaluacion in resumen.recientes %}
+                  <tr>
+                    <td class="nombre">
+                      {{ evaluacion.nombre }}
+                    </td>
+                    <td>
+                      {{ evaluacion.resultado }}
+                    </td>
+                    <td>
+                      <span class="estado {{ 'publicada' if evaluacion.publicada else 'borrador' }}">{{ 'Publicado' if evaluacion.publicada else 'Borrador' }}</span>
+                    </td>
+                    <td>
+                      {{ evaluacion.creada_en.strftime('%d/%m/%Y') }}
+                    </td>
+                    <td>
+                      <a class="enlace" href="{{ url_for('ficha_doctor', paciente_id=evaluacion.paciente_id) }}">Abrir ficha ↗</a>
+                    </td>
+                  </tr>
+                {% else %}
+                  <tr>
+                    <td colspan="5" class="vacio-tabla">
+                      Todavía no has guardado evaluaciones.
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="tarjeta" id="pacientes">
+          <div class="titulo-tarjeta">
+            <div>
+              <h2>Mis pacientes <span class="cantidad">{{ pacientes|length }}</span></h2>
+              <p>Abre una ficha para evaluar o publicar resultados.</p>
+            </div>
+            <label class="buscador" for="buscar">
+              Buscar paciente
+              <input id="buscar" type="search" placeholder="Nombre, RUT o correo" autocomplete="off">
+            </label>
+          </div>
+          <div class="tabla-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>
+                    Paciente
+                  </th>
+                  <th>
+                    RUT
+                  </th>
+                  <th>
+                    Correo
+                  </th>
+                  <th>
+                    Acción
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="lista-pacientes">
+                {% for paciente in pacientes %}
+                  <tr data-paciente>
+                    <td class="nombre" data-label="Paciente">
+                      {{ paciente.nombre }}
+                    </td>
+                    <td data-label="RUT">
+                      {{ paciente.rut }}
+                    </td>
+                    <td data-label="Correo">
+                      {{ paciente.correo }}
+                    </td>
+                    <td data-label="Acción">
+                      <a class="enlace" href="{{ url_for('ficha_doctor', paciente_id=paciente.id) }}">Abrir ficha ↗</a>
+                    </td>
+                  </tr>
+                {% else %}
+                  <tr>
+                    <td colspan="4" class="vacio-tabla">
+                      Los pacientes aparecerán cuando los incorpores desde una atención.
+                    </td>
+                  </tr>
+                {% endfor %}
+                <tr id="sin-coincidencias" hidden>
+                  <td colspan="4" class="vacio-tabla">
+                    No hay pacientes que coincidan con la búsqueda.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p id="resultado-busqueda" class="lectores" aria-live="polite"></p>
+        </section>
+        <footer>
+          OncoPredict · Proyecto académico de apoyo al análisis oncológico.<br>Los gráficos usan la tabla evaluaciones. El historial anterior no se incluye automáticamente.
+        </footer>
+      </main>
+    </div>
+    <script>
+const entrada = document.getElementById('buscar');
+const filas = [...document.querySelectorAll('[data-paciente]')];
+const normalizar = texto => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+entrada.addEventListener('input', () => {
+  const consulta = normalizar(entrada.value.trim());
+  let visibles = 0;
+  filas.forEach(fila => {fila.hidden = !normalizar([...fila.cells].slice(0,3).map(celda => celda.textContent).join(' ')).includes(consulta); if (!fila.hidden) visibles++;});
+  document.getElementById('sin-coincidencias').hidden = !filas.length || visibles > 0;
+  document.getElementById('resultado-busqueda').textContent = `${visibles} pacientes encontrados`;
+});
+</script>
+  </body>
+</html>
+
+
+============================================================================
+ARCHIVO: templates/dashboard_pulmon.html
+============================================================================
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Panel de pulmón · OncoPredict</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='dashboard_mama.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='dashboard_pulmon.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='dashboard_powerbi.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='polish.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='panel_pulmon_pulido.css') }}">
+    <script src="{{ url_for('static', filename='panel_pulmon_interacciones.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='app_navegacion.js') }}" defer></script>
+</head>
+  <body class="panel-pulmon panel-medico">
+    <aside class="lateral">
+      <a class="marca" href="{{ url_for('inicio') }}"><span class="marca-icono">+</span>OncoPredict<span class="marca-punto">.</span></a>
+      <div class="area">ESPACIO MÉDICO</div>
+      <nav aria-label="Navegación médica">
+        <a class="nav-activo" aria-current="page" href="{{ url_for('especialidad', tipo='pulmon') }}"><span aria-hidden="true">▦</span> Resumen general</a>
+        <a href="#modelo"><span aria-hidden="true">◷</span> Modelo de pulmón</a>
+        <a href="#powerbi"><span aria-hidden="true">◫</span> Análisis académico</a>
+        <a href="#pacientes"><span aria-hidden="true">♧</span> Mis pacientes</a>
+        <a href="{{ url_for('exportar_evaluaciones_pulmon') }}"><span aria-hidden="true">⇩</span> Datos para Power BI</a>
+        <a href="{{ url_for('clinica.agenda_doctor') }}"><span aria-hidden="true">＋</span> Gestionar agenda</a>
+      </nav>
+      <div class="especialidad">
+        <span class="punto"></span>
+        <div>Oncología de pulmón<small>Tu especialidad</small></div>
+      </div>
+      <button class="perfil perfil-logout" type="submit" form="form-cerrar-sesion" title="Cerrar sesión" aria-label="Cerrar sesión de {{ cuenta.nombre }}">
+        <span class="avatar">{{ cuenta.nombre[:1]|upper }}</span>
+        <span class="perfil-identidad"><strong>{{ cuenta.nombre }}</strong><small>Doctor · Pulmón</small><span class="perfil-accion">Cerrar sesión <span aria-hidden="true">↗</span></span></span>
+      </button>
+      <form class="salir perfil-salir" id="form-cerrar-sesion" action="{{ url_for('salir') }}" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button>Cerrar sesión <span aria-hidden="true">↗</span></button>
+      </form>
+    </aside>
+
+    <div class="espacio">
+      <header class="barra">
+        <span>Área médica <span class="separador">/</span> <strong>Pulmón</strong></span>
+        <span class="cabecera-etiqueta">Panel del doctor conectado</span>
+      </header>
+      <main>
+        {% for mensaje in get_flashed_messages() %}
+          <div class="aviso" role="alert">{{ mensaje }}</div>
+        {% endfor %}
+
+        <section class="encabezado">
+          <div>
+            <p class="sobrelinea">ONCOLOGÍA DE PULMÓN</p>
+            <h1>Tu espacio de atención.</h1>
+            <p>Consulta tus pacientes, registra evaluaciones de pulmón y descarga datos para Power BI.</p>
+          </div>
+          <a class="boton" href="{{ url_for('clinica.agenda_doctor') }}"><span aria-hidden="true">＋</span> Gestionar agenda</a>
+        </section>
+
+        <div class="periodo"><span><span class="punto"></span> Información del doctor conectado</span><small>Modelo experimental · versión académica</small></div>
+        <section class="indicadores" aria-label="Resumen del panel y evaluación del modelo">
+          <a class="indicador indicador-enlace" href="#pacientes"><span>Pacientes vinculados</span><strong>{{ pacientes|length }}</strong><small>Fichas disponibles en tu atención</small></a>
+          <a class="indicador indicador-enlace" href="#modelo"><span>Variables del modelo</span><strong>11</strong><small>Datos previos al diagnóstico</small></a>
+          <a class="indicador indicador-enlace" href="#modelo"><span>Casos detectados en prueba</span><strong>66 %</strong><small>Recall de la clase positiva</small></a>
+          <a class="indicador indicador-enlace pendiente" href="#modelo"><span>Precisión de alertas en prueba</span><strong>7 %</strong><small>El resultado requiere revisión médica</small></a>
+        </section>
+
+        <section class="tarjeta powerbi-entrega" id="powerbi" aria-labelledby="titulo-powerbi-pulmon">
+          <div>
+            <p class="sobrelinea">DATASET ACADÉMICO</p>
+            <h2 id="titulo-powerbi-pulmon">Análisis de cáncer de pulmón</h2>
+            <p>Explora los diagnósticos registrados por edad, tabaquismo, género y país.</p>
+          </div>
+          <div class="powerbi-acciones">
+            <a class="boton" href="{{ url_for('dashboard_interactivo', tipo='pulmon') }}">Abrir dashboard interactivo</a>
+            <a class="boton boton-secundario" href="{{ url_for('descargar_dashboard_powerbi', tipo='pulmon') }}">Descargar Power BI</a>
+          </div>
+        </section>
+
+        <section class="tarjeta modelo" id="modelo" aria-labelledby="titulo-modelo">
+          <div class="titulo-tarjeta">
+            <div>
+              <h2 id="titulo-modelo">Modelo experimental de pulmón</h2>
+              <p>Clasificación exploratoria a partir de factores registrados antes del diagnóstico.</p>
+            </div>
+            <span class="etiqueta">Disponible en cada ficha</span>
+          </div>
+          <div class="modelo-grid">
+            <div>
+              <h3>Información que recibe</h3>
+              <ul class="variables-modelo">
+                <li><strong>Persona</strong><span>Edad y género</span></li>
+                <li><strong>Tabaquismo</strong><span>Fumador, años fumando, cigarrillos por día y exposición pasiva</span></li>
+                <li><strong>Antecedentes</strong><span>Historia familiar de cáncer de pulmón</span></li>
+                <li><strong>Exposición</strong><span>Contaminación del aire, exposición ocupacional y contaminación interior</span></li>
+                <li><strong>Contexto</strong><span>Acceso a atención de salud</span></li>
+              </ul>
+            </div>
+            <div class="modelo-rendimiento">
+              <h3>Evaluación en datos de prueba</h3>
+              <dl>
+                <div><dt>Casos positivos identificados</dt><dd>1.123 de 1.693</dd></div>
+                <div><dt>Alertas sin diagnóstico positivo</dt><dd>14.903</dd></div>
+                <div><dt>Casos positivos no identificados</dt><dd>570</dd></div>
+                <div><dt>Área bajo la curva ROC</dt><dd>0,652</dd></div>
+              </dl>
+              <p>La puntuación del modelo no es una probabilidad clínica ni confirma o descarta cáncer.</p>
+            </div>
+          </div>
+          <p class="nota">Proyecto académico. La etapa del cáncer, la supervivencia, la mortalidad y el tratamiento se excluyen de la entrada porque se conocen después del diagnóstico. La evaluación y las decisiones clínicas corresponden al profesional.</p>
+          <a class="enlace" href="{{ url_for('exportar_evaluaciones_pulmon') }}">Descargar evaluaciones para Power BI (CSV) ↗</a>
+        </section>
+
+        <section class="tarjeta" id="pacientes" aria-labelledby="titulo-pacientes">
+          <div class="titulo-tarjeta">
+            <div>
+              <h2 id="titulo-pacientes">Mis pacientes <span class="cantidad">{{ pacientes|length }}</span></h2>
+              <p>Abre una ficha para revisar los datos vinculados a tu atención.</p>
+            </div>
+            <label class="buscador" for="buscar">Buscar paciente
+              <input id="buscar" type="search" placeholder="Nombre, RUT o correo" autocomplete="off">
+            </label>
+          </div>
+          <div class="tabla-scroll">
+            <table>
+              <thead><tr><th>Paciente</th><th>RUT</th><th>Correo</th><th>Acción</th></tr></thead>
+              <tbody id="lista-pacientes">
+                {% for paciente in pacientes %}
+                  <tr data-paciente>
+                    <td class="nombre" data-label="Paciente">{{ paciente.nombre }}</td>
+                    <td data-label="RUT">{{ paciente.rut }}</td>
+                    <td data-label="Correo">{{ paciente.correo }}</td>
+                    <td data-label="Acción"><a class="enlace" href="{{ url_for('ficha_doctor', paciente_id=paciente.id) }}">Abrir ficha ↗</a></td>
+                  </tr>
+                {% else %}
+                  <tr><td colspan="4" class="vacio-tabla">Los pacientes aparecerán cuando los incorpores desde una atención.</td></tr>
+                {% endfor %}
+                <tr id="sin-coincidencias" hidden><td colspan="4" class="vacio-tabla">No hay pacientes que coincidan con la búsqueda.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p id="resultado-busqueda" class="lectores" aria-live="polite"></p>
+        </section>
+        <footer>OncoPredict · Proyecto académico de apoyo al análisis oncológico.</footer>
+      </main>
+    </div>
+    <script>
+      const entrada = document.getElementById('buscar');
+      const filas = [...document.querySelectorAll('[data-paciente]')];
+      const normalizar = texto => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      entrada.addEventListener('input', () => {
+        const consulta = normalizar(entrada.value.trim());
+        let visibles = 0;
+        filas.forEach(fila => {
+          fila.hidden = !normalizar([...fila.cells].slice(0, 3).map(celda => celda.textContent).join(' ')).includes(consulta);
+          if (!fila.hidden) visibles++;
+        });
+        document.getElementById('sin-coincidencias').hidden = !filas.length || visibles > 0;
+        document.getElementById('resultado-busqueda').textContent = `${visibles} pacientes encontrados`;
+      });
+    </script>
+  </body>
+</html>
+
+
+============================================================================
+ARCHIVO: static/panel_pulmon_pulido.css
+============================================================================
+body.panel-medico {
+  --panel-ink: #173d4b;
+  --panel-muted: #627d88;
+  --panel-line: #dce9e9;
+  background:
+    radial-gradient(ellipse at 75% 0, rgba(194,233,222,.35), transparent 34rem),
+    #f4f8f7;
+  color: var(--panel-ink);
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
+  font-size: 15px;
+  -webkit-font-smoothing: antialiased;
+}
+body.panel-medico .lateral {
+  background: rgba(255,255,255,.94);
+  border-color: #e2ecec;
+  box-shadow: 8px 0 28px rgba(24,57,70,.045);
+  backdrop-filter: blur(16px);
+}
+body.panel-medico .marca { color: #143f48; font-size: 22px; }
+body.panel-medico .marca-icono {
+  color: #fff;
+  background: linear-gradient(145deg,#14968c,#08737b);
+  box-shadow: 0 6px 14px rgba(8,124,131,.19);
+}
+body.panel-medico .area { margin-top: 40px; color: #82959c; }
+body.panel-medico .lateral nav { gap: 7px; }
+body.panel-medico .lateral nav a {
+  min-height: 44px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: #5b7480;
+  font-size: 12px;
+  transition: color .18s ease, background .18s ease, border-color .18s ease, transform .18s ease;
+}
+body.panel-medico .lateral nav a:hover { transform: translateX(2px); color: #087c83; background: #f2f9f7; }
+body.panel-medico .lateral nav a.nav-activo {
+  color: #087c83;
+  background: linear-gradient(100deg,#e7f5f2,#f2faf8);
+  border-color: #d5ebe6;
+  box-shadow: inset 3px 0 #15948b;
+}
+body.panel-medico .lateral nav a span { width: 21px; text-align: center; color: #64858b; }
+body.panel-medico .especialidad { border-color: #dcebe7; background: linear-gradient(135deg,#f3faf7,#f8fbfa); }
+body.panel-medico .avatar { color: #087c83; background: #e4f3ef; }
+body.panel-medico button.perfil-logout {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 11px;
+  margin: 0;
+  padding: 12px 9px;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  color: #31535c;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background .18s ease,border-color .18s ease,box-shadow .18s ease,transform .18s ease;
+}
+body.panel-medico button.perfil-logout:hover {
+  transform: translateY(-1px);
+  border-color: #dcebe7;
+  background: #f4faf8;
+  box-shadow: 0 6px 16px rgba(25,57,72,.06);
+}
+body.panel-medico .perfil-identidad { display: block; min-width: 0; }
+body.panel-medico .perfil-identidad strong { display: block; overflow-wrap: anywhere; font-size: 12px; }
+body.panel-medico .perfil-identidad small { display: block; margin-top: 4px; color: #7b909a; font-size: 10px; }
+body.panel-medico .perfil-accion { display: flex; align-items: center; gap: 4px; margin-top: 7px; color: #087c83; font-size: 10px; font-weight: 700; }
+body.panel-medico .perfil-logout:focus-visible { outline: 3px solid #55aaa2; outline-offset: 3px; }
+@media(min-width:761px) { body.panel-medico .salir.perfil-salir { display: none; } }
+body.panel-medico .barra {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  height: 66px;
+  background: rgba(255,255,255,.88);
+  border-color: #e2ebeb;
+  box-shadow: 0 4px 18px rgba(25,58,68,.035);
+  backdrop-filter: blur(14px);
+  font-size: 12px;
+}
+body.panel-medico .cabecera-etiqueta { padding: 8px 13px; font-size: 11px; }
+body.panel-medico .espacio main {
+  max-width: 1600px;
+  padding: 34px clamp(24px,3.3vw,52px) 35px;
+}
+body.panel-medico .encabezado {
+  position: relative;
+  overflow: hidden;
+  min-height: 155px;
+  padding: clamp(25px,3vw,42px);
+  border: 1px solid #d8eae6;
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 88% 10%, rgba(126,200,180,.24), transparent 19rem),
+    linear-gradient(120deg,rgba(255,255,255,.95),rgba(240,249,246,.94));
+  box-shadow: 0 14px 35px rgba(32,85,79,.06);
+}
+body.panel-medico .encabezado::after {
+  position: absolute;
+  right: -42px;
+  bottom: -118px;
+  width: 260px;
+  height: 260px;
+  border: 1px solid rgba(31,143,128,.12);
+  border-radius: 50%;
+  box-shadow: 0 0 0 24px rgba(31,143,128,.035), 0 0 0 48px rgba(31,143,128,.025);
+  content: "";
+  pointer-events: none;
+}
+body.panel-medico .encabezado > div,
+body.panel-medico .encabezado > a { position: relative; z-index: 1; }
+body.panel-medico .encabezado .sobrelinea { font-size: 10px; letter-spacing: .16em; }
+body.panel-medico .encabezado h1 { color: #183f4d; font-size: clamp(30px,3.2vw,43px); letter-spacing: -.055em; }
+body.panel-medico .encabezado p:last-child { max-width: 600px; color: #657e88; font-size: 14px; }
+body.panel-medico .boton {
+  min-height: 46px;
+  padding: 13px 18px;
+  border-radius: 11px;
+  background: linear-gradient(135deg,#138d86,#08747c);
+  box-shadow: 0 7px 16px rgba(8,124,131,.16);
+  font-size: 13px;
+  transition: transform .18s ease, box-shadow .18s ease, filter .18s ease;
+}
+body.panel-medico .boton:hover { transform: translateY(-2px); filter: brightness(1.03); box-shadow: 0 11px 22px rgba(8,124,131,.23); }
+body.panel-medico .periodo { margin: 21px 2px 13px; font-size: 12px; color: #657f88; }
+body.panel-medico .periodo small { font-size: 11px; }
+body.panel-medico .punto { width: 8px; height: 8px; box-shadow: 0 0 0 4px rgba(48,163,140,.11); }
+body.panel-medico .indicadores { gap: 15px; margin-bottom: 22px; }
+body.panel-medico .indicador {
+  position: relative;
+  min-height: 132px;
+  overflow: hidden;
+  padding: 21px 22px;
+  border: 1px solid #e0e9eb;
+  border-radius: 17px;
+  box-shadow: 0 8px 22px rgba(25,57,72,.045);
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+}
+body.panel-medico .indicador::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg,#168b83,#9bd7c1);
+  content: "";
+}
+body.panel-medico .indicador:nth-child(2)::before { background: linear-gradient(90deg,#407b90,#9fc6d5); }
+body.panel-medico .indicador:nth-child(3)::before { background: linear-gradient(90deg,#168b83,#62b6a6); }
+body.panel-medico .indicador.pendiente::before { background: linear-gradient(90deg,#c8923e,#f0cf8f); }
+body.panel-medico .indicador:hover { transform: translateY(-4px); border-color: #c8e2de; box-shadow: 0 16px 32px rgba(25,57,72,.09); }
+body.panel-medico .indicador-enlace { color: inherit; text-decoration: none; cursor: pointer; }
+body.panel-medico .indicador-enlace:focus-visible { outline: 3px solid #55aaa2; outline-offset: 4px; }
+body.panel-medico .indicador > span { color: #536f7b; font-size: 12px; }
+body.panel-medico .indicador strong { margin: 13px 0 8px; color: #1b4350; font-size: 36px; }
+body.panel-medico .indicador small { color: #718792; font-size: 11px; }
+body.panel-medico .powerbi-entrega {
+  border-color: #cfe5df;
+  border-radius: 18px;
+  background: radial-gradient(ellipse at 100% 0,rgba(190,229,216,.34),transparent 45%),linear-gradient(115deg,#fff,#f3faf7);
+  box-shadow: 0 10px 28px rgba(32,85,79,.055);
+}
+body.panel-medico .powerbi-entrega h2 { color: #214851; font-size: 20px; }
+body.panel-medico .powerbi-entrega p:not(.sobrelinea) { color: #657d85; font-size: 13px; }
+body.panel-medico .powerbi-entrega .boton-secundario { border-radius: 11px; box-shadow: none; }
+body.panel-medico .powerbi-entrega a.boton.boton-secundario {
+  color: #fff;
+  background: linear-gradient(135deg,#138d86,#08747c);
+  border-color: transparent;
+  box-shadow: 0 7px 16px rgba(8,124,131,.16);
+}
+body.panel-medico .powerbi-entrega a.boton.boton-secundario:hover {
+  color: #fff;
+  filter: brightness(1.04);
+  box-shadow: 0 11px 22px rgba(8,124,131,.23);
+}
+body.panel-medico .tarjeta:not(.powerbi-entrega) {
+  border-color: #e0e9eb;
+  border-radius: 18px;
+  box-shadow: 0 9px 26px rgba(25,57,72,.045);
+}
+body.panel-medico .titulo-tarjeta h2 { color: #204351; font-size: 18px; }
+body.panel-medico .titulo-tarjeta p { color: #6c828c; font-size: 12px; }
+body.panel-medico .etiqueta { border-radius: 20px; background: #f4f9f8; padding: 8px 12px; font-size: 10px; }
+body.panel-medico .modelo-grid { gap: 22px; }
+body.panel-medico .modelo h3 { color: #31545e; font-size: 13px; }
+body.panel-medico .variables-modelo li {
+  grid-template-columns: 120px minmax(0,1fr);
+  gap: 16px;
+  padding: 11px 12px;
+  border: 1px solid transparent;
+  border-bottom-color: #eaf0f1;
+  border-radius: 9px;
+  font-size: 12px;
+  transition: background .16s ease, border-color .16s ease;
+}
+body.panel-medico .variables-modelo li:hover { background: #f7fbfa; border-color: #e1efec; }
+body.panel-medico .variables-modelo strong { color: #24505a; }
+body.panel-medico .variables-modelo span { color: #617a84; }
+body.panel-medico .modelo-rendimiento { border-color: #dcebe7; border-radius: 14px; background: linear-gradient(145deg,#f6fbf9,#f1f8f6); }
+body.panel-medico .modelo-rendimiento h3 { margin-bottom: 8px; }
+body.panel-medico .modelo-rendimiento dl div { padding: 12px 2px; border-color: #deebe7; }
+body.panel-medico .modelo-rendimiento dt { color: #617981; font-size: 11px; }
+body.panel-medico .modelo-rendimiento dd { color: #214a53; font-size: 12px; }
+body.panel-medico .modelo-rendimiento p { padding: 11px 12px; border-radius: 9px; background: #eaf5f1; color: #58766f; font-size: 11px; }
+body.panel-medico .nota { border: 1px solid #e5ecee; border-radius: 11px; background: #f8fafb; font-size: 11px; }
+body.panel-medico .enlace { font-size: 12px; }
+body.panel-medico .buscador { flex-wrap: wrap; color: #496a75; font-size: 11px; font-weight: 600; }
+body.panel-medico .buscador input { min-height: 44px; width: min(300px,38vw); border: 1px solid #d6e4e7; border-radius: 11px; padding: 11px 13px; background: #fbfdfd; font-size: 13px; transition: border-color .2s ease, box-shadow .2s ease; }
+body.panel-medico .buscador input:focus { outline: none; border-color: #58aaa2; box-shadow: 0 0 0 4px rgba(8,124,131,.12); }
+body.panel-medico .busqueda-feedback { flex-basis: 100%; color: #168078; font-size: 11px; font-weight: 650; }
+body.panel-medico #evaluaciones { scroll-margin-top: 90px; }
+body.panel-medico .tabla-scroll { border: 1px solid #e8eff1; border-radius: 12px; }
+body.panel-medico table { font-size: 12px; }
+body.panel-medico th { padding: 13px 15px; background: #f5f9fa; font-size: 10px; letter-spacing: .08em; }
+body.panel-medico td { padding: 14px 15px; }
+body.panel-medico tbody tr { transition: background .15s ease; }
+body.panel-medico tbody tr:hover { background: #f5faf9; }
+body.panel-medico .cantidad { padding: 6px 10px; border-radius: 20px; font-size: 11px; }
+body.panel-medico .tabla-scroll .enlace { display: inline-flex; padding: 7px 10px; border-radius: 8px; background: #eff8f5; }
+body.panel-medico footer { padding: 12px 0 6px; color: #7a8f97; font-size: 11px; }
+body.panel-medico .panel-progreso {
+  position: fixed;
+  z-index: 30;
+  inset: 0 0 auto;
+  height: 3px;
+  pointer-events: none;
+}
+body.panel-medico .panel-progreso span { display: block; width: 100%; height: 100%; transform: scaleX(0); transform-origin: left; background: linear-gradient(90deg,#26a394,#a2ddc3); }
+body.panel-medico .panel-controles { position: fixed; z-index: 26; right: 22px; bottom: 22px; display: flex; gap: 9px; }
+body.panel-medico .panel-texto {
+  width: 48px; height: 48px; border: 1px solid #d5e7e3; border-radius: 16px;
+  color: #087c83; background: rgba(255,255,255,.96); box-shadow: 0 10px 26px rgba(25,57,72,.15);
+  font: 700 14px/1 'Segoe UI',Arial,sans-serif; cursor: pointer;
+  transition: transform .18s ease, box-shadow .18s ease, background .18s ease;
+}
+body.panel-medico .panel-texto:hover { transform: translateY(-3px); box-shadow: 0 14px 30px rgba(25,57,72,.2); }
+body.panel-medico .panel-volver-arriba {
+  position: fixed;
+  z-index: 25;
+  right: 22px;
+  bottom: 22px;
+  width: 48px;
+  height: 48px;
+  border: 1px solid #d5e7e3;
+  border-radius: 16px;
+  color: #087c83;
+  background: rgba(255,255,255,.95);
+  box-shadow: 0 10px 26px rgba(25,57,72,.15);
+  font-size: 22px;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  transition: opacity .18s ease, transform .18s ease, visibility .18s ease;
+}
+body.panel-medico .panel-volver-arriba.visible { opacity: 1; visibility: visible; transform: translateY(0); }
+body.panel-medico .panel-revelado .panel-entrada { opacity: 0; transform: translateY(13px); transition: opacity .45s ease var(--panel-delay,0ms), transform .45s ease var(--panel-delay,0ms); }
+body.panel-medico .panel-revelado .panel-entrada.panel-visible { opacity: 1; transform: translateY(0); }
+body.panel-medico .busqueda-feedback { display: block; margin: 6px 2px 0; color: #168078; font-size: 11px; font-weight: 650; }
+body.panel-medico .busqueda-feedback[hidden] { display: none; }
+body.panel-medico.texto-ampliado main { font-size: 1.12em; }
+body.panel-medico.texto-ampliado .indicador > span,
+body.panel-medico.texto-ampliado .indicador small,
+body.panel-medico.texto-ampliado .variables-modelo li,
+body.panel-medico.texto-ampliado .modelo-rendimiento dt,
+body.panel-medico.texto-ampliado .modelo-rendimiento dd,
+body.panel-medico.texto-ampliado table { font-size: 1.08em; }
+@media(max-width:1100px) {
+  body.panel-medico .espacio main { padding-inline: 24px; }
+  body.panel-medico .encabezado { padding: 28px; }
+  body.panel-medico .indicador { min-height: 120px; padding: 18px; }
+}
+@media(max-width:760px) {
+  body.panel-medico .lateral nav a { min-height: 40px; }
+  body.panel-medico .perfil-logout { display: none; }
+  body.panel-medico .espacio main { padding: 24px 18px 30px; }
+  body.panel-medico .barra { position: static; }
+  body.panel-medico .encabezado { min-height: 0; padding: 24px; border-radius: 18px; }
+  body.panel-medico .encabezado h1 { font-size: 30px; }
+  body.panel-medico .encabezado p:last-child { font-size: 13px; }
+  body.panel-medico .buscador input { width: 100%; }
+  body.panel-medico .powerbi-entrega { padding: 22px; }
+}
+@media(max-width:520px) {
+  body.panel-medico .espacio main { padding-inline: 14px; }
+  body.panel-medico .barra { padding-inline: 16px; }
+  body.panel-medico .cabecera-etiqueta { display: none; }
+  body.panel-medico .encabezado { gap: 14px; }
+  body.panel-medico .encabezado .boton { width: 100%; }
+  body.panel-medico .indicador { min-height: 116px; padding: 15px 13px; }
+  body.panel-medico .indicador > span { font-size: 11px; }
+  body.panel-medico .indicador strong { font-size: 30px; }
+  body.panel-medico .powerbi-acciones { width: 100%; }
+  body.panel-medico .powerbi-acciones .boton { width: 100%; white-space: normal; text-align: center; }
+  body.panel-medico .variables-modelo li { grid-template-columns: 1fr; gap: 4px; }
+  body.panel-medico #pacientes .tabla-scroll { overflow: visible; border: 0; }
+  body.panel-medico #pacientes table,
+  body.panel-medico #pacientes tbody,
+  body.panel-medico #pacientes tr[data-paciente] { display: block; width: 100%; }
+  body.panel-medico #pacientes thead { display: none; }
+  body.panel-medico #pacientes tr[data-paciente] {
+    margin: 0 0 12px;
+    padding: 8px 13px;
+    border: 1px solid #e0e9eb;
+    border-radius: 13px;
+    background: #fff;
+    box-shadow: 0 5px 15px rgba(25,57,72,.04);
+  }
+  body.panel-medico #pacientes tr[data-paciente] td {
+    display: grid;
+    grid-template-columns: 88px minmax(0,1fr);
+    gap: 10px;
+    padding: 10px 2px;
+    border-bottom: 1px solid #edf2f3;
+    overflow-wrap: anywhere;
+  }
+  body.panel-medico #pacientes tr[data-paciente] td:last-child { border-bottom: 0; }
+  body.panel-medico #pacientes tr[data-paciente] td::before {
+    content: attr(data-label);
+    color: #71868e;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .03em;
+  }
+  body.panel-medico #pacientes tr:not([data-paciente]) { display: block; }
+  body.panel-medico #pacientes tr:not([data-paciente]) td { display: block; }
+  body.panel-medico .panel-controles { right: 14px; bottom: 14px; }
+  body.panel-medico .panel-texto, body.panel-medico .panel-volver-arriba { width: 44px; height: 44px; border-radius: 14px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  body.panel-medico *, body.panel-medico *::before, body.panel-medico *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+  body.panel-medico .panel-revelado .panel-entrada { opacity: 1; transform: none; transition: none; }
+}
+
+
+============================================================================
+ARCHIVO: static/panel_pulmon_interacciones.js
+============================================================================
+(() => {
+  const init = () => {
+    const body = document.body;
+    if (!body.classList.contains('panel-medico')) return;
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const progress = document.createElement('div');
+    progress.className = 'panel-progreso';
+    progress.setAttribute('aria-hidden', 'true');
+    progress.innerHTML = '<span></span>';
+    body.append(progress);
+
+    const controls = document.createElement('div');
+    controls.className = 'panel-controles';
+    controls.innerHTML = '<button class="panel-texto" type="button" aria-label="Aumentar tamaño del texto" aria-pressed="false" title="Aumentar tamaño del texto">A+</button><button class="panel-volver-arriba" type="button" aria-label="Volver arriba" title="Volver arriba">↑</button>';
+    body.append(controls);
+
+    const fill = progress.querySelector('span');
+    const toTop = controls.querySelector('.panel-volver-arriba');
+    const textSize = controls.querySelector('.panel-texto');
+    const updateScroll = () => {
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      const amount = maxScroll > 0 ? window.scrollY / maxScroll : 0;
+      fill.style.transform = `scaleX(${Math.max(0, Math.min(1, amount))})`;
+      toTop.classList.toggle('visible', window.scrollY > 420);
+    };
+    window.addEventListener('scroll', updateScroll, { passive: true });
+    window.addEventListener('resize', updateScroll, { passive: true });
+    updateScroll();
+
+    toTop.addEventListener('click', () => window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' }));
+    textSize.addEventListener('click', () => {
+      const active = body.classList.toggle('texto-ampliado');
+      textSize.setAttribute('aria-pressed', String(active));
+      textSize.setAttribute('aria-label', active ? 'Restablecer tamaño del texto' : 'Aumentar tamaño del texto');
+      textSize.title = active ? 'Restablecer tamaño del texto' : 'Aumentar tamaño del texto';
+    });
+
+    const nav = body.querySelector('.lateral nav');
+    const sectionLinks = [...nav.querySelectorAll('a[href^="#"]')];
+    const setActive = (sectionId) => {
+      const match = sectionLinks.find((link) => link.hash === `#${sectionId}`);
+      sectionLinks.forEach((link) => {
+        const active = link === match;
+        link.classList.toggle('nav-activo', active);
+        if (active) link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+      });
+      if (!match) {
+        const summary = nav.querySelector('a:not([href^="#"])');
+        if (summary) {
+          summary.classList.add('nav-activo');
+          summary.setAttribute('aria-current', 'page');
+        }
+      } else {
+        const summary = nav.querySelector('a:not([href^="#"])');
+        summary?.classList.remove('nav-activo');
+        summary?.removeAttribute('aria-current');
+      }
+    };
+    sectionLinks.forEach((link) => link.addEventListener('click', () => setActive(link.hash.slice(1))));
+    if ('IntersectionObserver' in window) {
+      const sections = sectionLinks.map((link) => document.querySelector(link.hash)).filter(Boolean);
+      const observer = new IntersectionObserver((entries) => {
+        const current = entries.filter((entry) => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+        if (current) setActive(current.target.id);
+      }, { rootMargin: '-18% 0px -65% 0px', threshold: [0, .15, .4, .7] });
+      sections.forEach((section) => observer.observe(section));
+
+      if (!reducedMotion) {
+        body.classList.add('panel-revelado');
+        const items = body.querySelectorAll('.encabezado, .indicadores .indicador, #powerbi, #modelo, #pacientes');
+        const revealObserver = new IntersectionObserver((entries, currentObserver) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              entry.target.classList.add('panel-visible');
+              currentObserver.unobserve(entry.target);
+            }
+          });
+        }, { threshold: .12 });
+        items.forEach((item, index) => {
+          item.classList.add('panel-entrada');
+          item.style.setProperty('--panel-delay', `${Math.min(index, 5) * 65}ms`);
+          revealObserver.observe(item);
+        });
+      }
+    }
+
+    const search = document.getElementById('buscar');
+    const rows = [...document.querySelectorAll('[data-paciente]')];
+    if (search) {
+      const feedback = document.createElement('output');
+      feedback.className = 'busqueda-feedback';
+      feedback.hidden = true;
+      search.insertAdjacentElement('afterend', feedback);
+      search.addEventListener('input', () => {
+        const query = search.value.trim();
+        feedback.hidden = !query;
+        if (!query) return;
+        const visible = rows.filter((row) => !row.hidden).length;
+        feedback.textContent = `${visible} ${visible === 1 ? 'paciente encontrado' : 'pacientes encontrados'}`;
+      });
+      search.addEventListener('search', () => search.dispatchEvent(new Event('input')));
+    }
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
+  else init();
+})();
+
+
+============================================================================
+ARCHIVO: static/app_navegacion.js
+============================================================================
+(() => {
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('[data-app-back]');
+    if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+    const previousPage = document.referrer;
+    if (!previousPage || window.history.length < 2) return;
+
+    try {
+      const previous = new URL(previousPage);
+      if (previous.origin === window.location.origin && previous.href !== window.location.href) {
+        event.preventDefault();
+        window.history.back();
+      }
+    } catch (_) {
+      // Si no se puede validar el historial, se usa el destino local del enlace.
+    }
+  });
+})();
+
+
+============================================================================
+ARCHIVO: static/polish.css
+============================================================================
+/* Capa visual común: complementa los estilos de cada vista sin tocar su contenido. */
+:root {
+  color-scheme: light;
+  --ui-ink: #183746;
+  --ui-muted: #657c87;
+  --ui-line: #dce7e9;
+  --ui-surface: #fff;
+  --ui-accent: #087c83;
+  --ui-shadow: 0 18px 45px rgba(25, 55, 70, .075);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  scroll-behavior: smooth;
+}
+body { color: var(--ui-ink); }
+::selection { background: #c8eeea; color: #143b42; }
+a, button, summary, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+a, button, summary { transition: color .18s ease, background-color .18s ease, border-color .18s ease, box-shadow .18s ease, transform .18s ease, filter .18s ease; }
+button:active, .boton:active, .web-boton:active, .ingresar:active { transform: translateY(1px) scale(.99); }
+:focus-visible { outline: 3px solid #60b8b4 !important; outline-offset: 3px; }
+
+/* Portal y clínica */
+.barra, .web-header { background: rgba(255,255,255,.92); backdrop-filter: blur(14px); }
+.barra { box-shadow: 0 1px 0 rgba(24,55,70,.025); }
+.barra .marca-navegacion { display: flex; align-items: center; gap: 18px; min-width: 0; }
+.barra .marca-navegacion .marca { flex: 0 0 auto; }
+@media (min-width: 651px) {
+  .barra-agenda { padding-left: max(24px,calc((100vw - 1260px)/2)); }
+}
+.marca, .web-marca { letter-spacing: -.045em; }
+.app-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid #d8e9e5;
+  border-radius: 10px;
+  color: #087c83;
+  background: #f5faf8;
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.app-back:hover { transform: translateX(-2px); border-color: #b9dcd4; background: #edf7f3; }
+.app-back > span { font-size: 17px; line-height: 1; }
+.web-header {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding-inline: max(30px,calc((100vw - 1240px)/2));
+}
+.web-header-identidad { display: flex; align-items: center; gap: 18px; min-width: 0; }
+.web-header .web-volver { margin-left: 0; }
+.agenda-hero .app-back { align-self: center; }
+.agenda-hero .enlace { display: inline-flex; margin-top: 12px; }
+body:not([data-specialty]) > main > .hero {
+  border: 1px solid #e0eeeb;
+  border-radius: 28px;
+  background: linear-gradient(125deg,#fff 0%,#f5faf8 100%);
+  box-shadow: 0 16px 38px rgba(30,82,75,.07);
+  padding: clamp(28px,4vw,48px);
+}
+.tarjeta, .web-tarjeta { box-shadow: 0 8px 26px rgba(25,55,70,.045); transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
+.web-tarjeta:hover { transform: translateY(-2px); box-shadow: var(--ui-shadow); border-color: #cbdcde; }
+.boton, .web-boton, .ingresar { box-shadow: 0 5px 12px rgba(8,124,131,.14); }
+.boton:hover, .web-boton:hover, .ingresar:hover { box-shadow: 0 8px 18px rgba(8,124,131,.2); transform: translateY(-1px); }
+.boton.secundario, .web-boton.secundario { box-shadow: none; }
+.aviso, .web-alerta { box-shadow: 0 4px 14px rgba(30,90,85,.045); }
+input, select, textarea { transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease; }
+input:focus, select:focus, textarea:focus, .campo input:focus { outline: none; border-color: #55a9a7; box-shadow: 0 0 0 4px rgba(8,124,131,.11); }
+th { letter-spacing: .075em; }
+.horario { position: relative; overflow: hidden; }
+.horario::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: #68b4a4; opacity: 0; transition: opacity .18s ease; }
+.horario:hover::before { opacity: 1; }
+.resultados-cabecera { padding-top: 4px; }
+
+/* Acceso */
+.presentacion { background-image: radial-gradient(ellipse at 12% 95%, rgba(88,183,162,.13), transparent 42%); }
+.contenido-acceso { background: linear-gradient(135deg,#fff 0%,#fbfdfd 100%); }
+.opcion { box-shadow: 0 4px 16px rgba(25,55,70,.035); }
+.opcion:hover { box-shadow: 0 12px 25px rgba(18,71,73,.09); }
+
+/* Paneles */
+.lateral { box-shadow: 8px 0 24px rgba(24,55,70,.025); }
+.nav-activo { box-shadow: inset 3px 0 #168c87; }
+.indicador, .kpi { box-shadow: 0 5px 18px rgba(24,55,70,.035); transition: transform .2s ease, box-shadow .2s ease; }
+.indicador:hover, .kpi:hover { transform: translateY(-2px); box-shadow: var(--ui-shadow); }
+.tarjeta { box-shadow: 0 6px 22px rgba(24,55,70,.035); }
+.tarjeta:focus-within { border-color: #c3dddc; }
+.tabla-scroll, .tabla { border-radius: 10px; }
+tbody tr { transition: background-color .15s ease; }
+tbody tr:hover { background: #f7fbfb; }
+.hero { box-shadow: 0 16px 40px rgba(18,41,62,.12); }
+.panel, .kpi { box-shadow: 0 8px 24px rgba(21,44,67,.045); }
+.options button:hover, button.bar-row:hover { transform: translateY(-1px); }
+.bar-fill { transition: width .32s cubic-bezier(.2,.75,.25,1), background-color .18s ease; }
+
+@media (max-width: 760px) {
+  .web-header { padding: 20px; }
+  .web-header-identidad { flex-wrap: wrap; gap: 10px; }
+  .web-header { position: relative; }
+  .web-header nav a { padding-block: 5px; }
+  .lateral { box-shadow: 0 5px 18px rgba(24,55,70,.035); }
+  .nav-activo { box-shadow: inset 0 -2px #168c87; }
+  .tarjeta, .web-tarjeta { border-radius: 15px; }
+  .web-agenda .tabla-scroll { border: 1px solid var(--ui-line); border-radius: 12px; }
+}
+@media (max-width: 520px) {
+  .sesion { gap: 10px; flex-wrap: wrap; }
+  .web-columnas { gap: 14px; }
+  .web-footer { text-align: left; }
+  .tarjeta, .web-tarjeta { padding: 19px; }
+  .hero { border-radius: 16px; }
+}
+@media (max-width: 900px) {
+  body > main { width: 100%; min-width: 0; }
+  body > main > .hero { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); }
+  body > main > .hero > div:first-child { min-width: 0; }
+  body > main > .hero h1 { max-width: 100%; font-size: clamp(32px,4.4vw,40px); overflow-wrap: anywhere; }
+  body > main > .hero-visual { width: 100%; min-width: 0; }
+  body:not([data-specialty]) > main > .hero { gap: clamp(18px,3vw,30px); padding: clamp(24px,3.5vw,38px); border-radius: 24px; }
+}
+@media (max-width: 650px) {
+  body > main > .hero { grid-template-columns: minmax(0,1fr); width: 100%; }
+  body > main > .hero > div:first-child { width: 100%; max-width: 100%; }
+  body > main > .hero h1 { font-size: clamp(28px,8.6vw,36px); line-height: 1.14; letter-spacing: -1.5px; text-wrap: balance; }
+  body > main > .hero .hero-descripcion { max-width: 100%; overflow-wrap: anywhere; }
+  body:not([data-specialty]) > main > .hero { gap: 24px; padding: 24px clamp(16px,5vw,28px) 28px; border-radius: 22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { scroll-behavior: auto; }
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}
+
+
+============================================================================
+ARCHIVO: static/agenda_doctor.css
+============================================================================
+.agenda-doctor {
+  --agenda-accent: #087c83;
+  --agenda-ink: #183e4a;
+  --agenda-muted: #647d86;
+  --agenda-line: #deeaeb;
+  max-width: 1120px;
+  margin-inline: auto;
+  color: var(--agenda-ink);
+}
+.agenda-doctor .agenda-hero {
+  position: relative;
+  overflow: hidden;
+  align-items: center;
+  min-height: 175px;
+  margin: 2px 0 18px;
+  padding: clamp(24px,3.4vw,40px);
+  border: 1px solid #d7e9e5;
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 92% 4%,rgba(128,202,182,.24),transparent 18rem),
+    linear-gradient(120deg,#fff,#f1f9f6);
+  box-shadow: 0 14px 34px rgba(30,82,75,.06);
+}
+.agenda-doctor .agenda-hero::after {
+  position: absolute;
+  right: -38px;
+  bottom: -145px;
+  width: 270px;
+  height: 270px;
+  border: 1px solid rgba(24,139,125,.1);
+  border-radius: 50%;
+  box-shadow: 0 0 0 24px rgba(24,139,125,.03),0 0 0 48px rgba(24,139,125,.02);
+  content: "";
+  pointer-events: none;
+}
+.agenda-doctor .agenda-hero > div,
+.agenda-doctor .agenda-hero > a { position: relative; z-index: 1; }
+.agenda-doctor .agenda-hero .etiqueta { margin: 0; color: var(--agenda-accent); letter-spacing: .15em; }
+.agenda-doctor .agenda-hero h1 { margin: 8px 0 9px; color: var(--agenda-ink); font-size: clamp(32px,4vw,43px); letter-spacing: -.055em; }
+.agenda-doctor .agenda-hero p:last-child { margin: 0; color: var(--agenda-muted); font-size: 14px; }
+.agenda-doctor .agenda-hero > .enlace {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #d4e8e3;
+  border-radius: 11px;
+  color: #087c83;
+  background: rgba(255,255,255,.82);
+  text-decoration: none;
+}
+.agenda-doctor .agenda-hero > .enlace:hover { background: #eaf6f2; transform: translateY(-1px); }
+.agenda-anclas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 20px;
+}
+.agenda-anclas a {
+  padding: 9px 13px;
+  border: 1px solid #dbe9e8;
+  border-radius: 30px;
+  color: #55727b;
+  background: rgba(255,255,255,.78);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.agenda-anclas a:hover { border-color: #b8dcd5; color: var(--agenda-accent); background: #eef8f5; }
+.agenda-doctor .agenda-tarjeta {
+  margin-bottom: 20px;
+  padding: clamp(21px,2.5vw,30px);
+  border: 1px solid var(--agenda-line);
+  border-radius: 18px;
+  background: rgba(255,255,255,.96);
+  box-shadow: 0 8px 24px rgba(25,57,72,.045);
+  scroll-margin-top: 90px;
+}
+.agenda-doctor .agenda-seccion-titulo { display: flex; align-items: center; gap: 13px; }
+.agenda-doctor .agenda-seccion-titulo h2 { margin: 0; color: var(--agenda-ink); font-size: 20px; letter-spacing: -.03em; }
+.agenda-doctor .agenda-icono { display: grid; place-items: center; width: 42px; height: 42px; border: 1px solid #d9ebe6; border-radius: 13px; color: var(--agenda-accent); background: #edf7f4; font-size: 19px; }
+.agenda-doctor .agenda-eyebrow { margin: 0 0 4px; color: #16867e; font-size: 9px; font-weight: 750; letter-spacing: .15em; }
+.agenda-doctor .agenda-tarjeta > p { margin: 13px 0 16px; color: var(--agenda-muted); font-size: 13px; }
+.agenda-doctor .agenda-tarjeta .filtros {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr)) auto;
+  align-items: end;
+  gap: 14px;
+  margin: 0;
+  padding: 17px;
+  border: 1px solid #e4eeed;
+  border-radius: 14px;
+  background: #f8fbfa;
+}
+.agenda-doctor label { margin: 0; color: #4c6972; font-size: 12px; }
+.agenda-doctor input[type="date"],
+.agenda-doctor input[type="time"],
+.agenda-doctor input[type="password"] {
+  min-height: 46px;
+  border: 1px solid #d5e4e6;
+  border-radius: 10px;
+  background: #fff;
+  color: #264b56;
+  font-size: 14px;
+}
+.agenda-doctor input:focus { outline: none; border-color: #56aaa2; box-shadow: 0 0 0 4px rgba(8,124,131,.11); }
+.agenda-doctor .web-boton,
+.agenda-doctor button.secundario {
+  min-height: 44px;
+  padding: 11px 16px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: #fff;
+  background: linear-gradient(135deg,#138d86,#08747c);
+  box-shadow: 0 6px 14px rgba(8,124,131,.15);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.agenda-doctor .web-boton:hover,
+.agenda-doctor button.secundario:hover { transform: translateY(-1px); box-shadow: 0 9px 18px rgba(8,124,131,.2); }
+.agenda-doctor .selector-fecha { align-items: end; gap: 10px; }
+.agenda-doctor .selector-fecha label { min-width: 175px; }
+.agenda-doctor .selector-fecha .web-boton { min-width: 96px; }
+.agenda-doctor .tabla-scroll { overflow-x: auto; border: 1px solid #e4ecee; border-radius: 13px; }
+.agenda-doctor table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.agenda-doctor th { padding: 14px 15px; color: #66808a; background: #f5f9fa; font-size: 10px; letter-spacing: .08em; }
+.agenda-doctor td { padding: 15px; color: #365965; vertical-align: top; line-height: 1.55; }
+.agenda-doctor td small { margin: 4px 0 0; color: #748991; font-size: 11px; overflow-wrap: anywhere; }
+.agenda-doctor tbody tr { transition: background .16s ease; }
+.agenda-doctor tbody tr:hover { background: #f7fbfa; }
+.estado-agenda { display: inline-flex; align-items: center; padding: 6px 10px; border: 1px solid transparent; border-radius: 30px; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.estado-agenda.confirmada { color: #16745f; border-color: #cce9dc; background: #eaf7f0; }
+.estado-agenda.pendiente { color: #8a6828; border-color: #f0dfb9; background: #fff7e6; }
+.estado-agenda.realizada { color: #356e84; border-color: #d2e7ef; background: #edf7fa; }
+.estado-agenda.no_asistio { color: #8d5860; border-color: #efd8dc; background: #fff1f2; }
+.pago-aprobado { display: block; width: fit-content; margin-top: 5px; padding: 4px 7px; border: 1px solid #cfe9dc; border-radius: 20px; color: #28745e !important; background: #eff8f2; font-size: 10px !important; font-weight: 650; }
+.agenda-doctor td form { display: flex; flex-wrap: wrap; gap: 6px; }
+.agenda-doctor td button.secundario { min-height: 36px; padding: 8px 10px; font-size: 10px; }
+.agenda-doctor details { min-width: 175px; margin-top: 7px; }
+.agenda-doctor details summary { width: fit-content; padding: 7px 10px; border-radius: 9px; color: #087c83; background: #eff8f5; font-size: 11px; font-weight: 650; cursor: pointer; }
+.agenda-doctor details summary:hover { background: #e4f3ee; }
+.agenda-doctor details form { display: grid; gap: 8px; padding: 11px; border: 1px solid #e1eceb; border-radius: 11px; background: #f8fbfa; }
+.agenda-doctor details form label { font-size: 11px; }
+.agenda-doctor .texto-pequeno { display: block; max-width: 185px; line-height: 1.5; }
+.agenda-doctor .turnos-doctor { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
+.agenda-doctor .turno-doctor {
+  min-height: 128px;
+  justify-content: space-between;
+  border: 1px solid #e0eae9;
+  border-radius: 14px;
+  background: linear-gradient(145deg,#fff,#f8fbfa);
+  transition: transform .18s ease,border-color .18s ease,box-shadow .18s ease;
+}
+.agenda-doctor .turno-doctor:hover { transform: translateY(-2px); border-color: #c9e2dd; box-shadow: 0 10px 21px rgba(25,57,72,.07); }
+.agenda-doctor .turno-doctor strong { color: #1b4651; font-size: 21px; }
+.agenda-doctor .turno-doctor span { padding: 5px 8px; border-radius: 20px; color: #52736f; background: #edf7f3; font-size: 10px; }
+.agenda-doctor .turno-doctor form { width: 100%; }
+.agenda-doctor .turno-doctor button.secundario { width: 100%; min-height: 36px; }
+.agenda-doctor .web-alerta { margin: 16px 0 0; border-radius: 13px; font-size: 12px; }
+.agenda-doctor button:focus-visible,
+.agenda-doctor a:focus-visible,
+.agenda-doctor summary:focus-visible { outline: 3px solid #69b9b0; outline-offset: 3px; }
+.agenda-resumen {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 13px;
+  margin: 0 0 20px;
+}
+.agenda-resumen-item {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+  min-height: 100px;
+  padding: 17px 19px;
+  border: 1px solid #deebe9;
+  border-radius: 16px;
+  background: linear-gradient(145deg,#fff,#f9fcfb);
+  box-shadow: 0 7px 20px rgba(25,57,72,.04);
+  transition: transform .18s ease,border-color .18s ease,box-shadow .18s ease;
+}
+.agenda-resumen-item:hover { transform: translateY(-2px); border-color: #c8e3dd; box-shadow: 0 11px 24px rgba(25,57,72,.075); }
+.agenda-resumen-item > div { display: grid; gap: 2px; min-width: 0; }
+.agenda-resumen-icono { display: grid; place-items: center; flex: 0 0 auto; width: 42px; height: 42px; border: 1px solid #d8ebe5; border-radius: 13px; color: #087c83; background: #edf7f4; font-size: 19px; }
+.agenda-resumen-item small { color: #617b84; font-size: 11px; }
+.agenda-resumen-item strong { color: #1d4852; font-size: 25px; line-height: 1.15; letter-spacing: -.04em; }
+.agenda-resumen-item span:last-child { color: #82939a; font-size: 10px; line-height: 1.4; }
+.agenda-resumen-pendientes .agenda-resumen-icono { color: #996b2d; border-color: #f0e1c5; background: #fff8eb; }
+.agenda-resumen-libres .agenda-resumen-icono { color: #168068; border-color: #d2eadf; background: #eff9f3; }
+.agenda-doctor .turno-doctor { position: relative; overflow: hidden; }
+.agenda-doctor .turno-doctor::before { position: absolute; inset: 0 auto 0 0; width: 3px; background: #4da78f; content: ""; }
+.agenda-doctor .turno-ocupado::before { background: #5f8da0; }
+.agenda-doctor .turno-deshabilitado::before { background: #b9c5c9; }
+.agenda-doctor .turno-finalizado::before { background: #c4b5a2; }
+.agenda-doctor .turno-ocupado span { color: #456f7d; background: #edf5f7; }
+.agenda-doctor .turno-deshabilitado span { color: #78878c; background: #f1f4f5; }
+.agenda-doctor .turno-finalizado span { color: #766b5d; background: #f4f0eb; }
+.agenda-doctor .turno-habilitado span { color: #25735e; background: #ebf7ef; }
+.agenda-doctor .agenda-tarjeta details[open] { padding: 4px; border: 1px solid #e3eeeb; border-radius: 12px; background: #fbfdfc; }
+.agenda-doctor .agenda-anclas a:focus-visible { outline-offset: 2px; }
+@media(max-width:900px) {
+  .agenda-resumen { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .agenda-resumen-item { padding: 15px; }
+  .agenda-doctor .turnos-doctor { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .agenda-doctor .agenda-tarjeta .filtros { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:650px) {
+  .agenda-resumen { grid-template-columns: 1fr; gap: 9px; }
+  .agenda-resumen-item { min-height: 82px; }
+  .agenda-doctor .agenda-hero { align-items: flex-start; flex-direction: column; padding: 24px 20px; border-radius: 18px; }
+  .agenda-doctor .agenda-hero h1 { font-size: 31px; }
+  .agenda-anclas { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+  .agenda-anclas a { padding: 9px 7px; text-align: center; font-size: 10px; }
+  .agenda-doctor .agenda-tarjeta { padding: 19px 15px; }
+  .agenda-doctor .agenda-tarjeta .filtros { grid-template-columns: 1fr; padding: 14px; }
+  .agenda-doctor .agenda-tarjeta .filtros .web-boton { width: 100%; }
+  .agenda-doctor .cabecera { align-items: flex-start; flex-direction: column; }
+  .agenda-doctor .selector-fecha { width: 100%; flex-wrap: wrap; }
+  .agenda-doctor .selector-fecha label { flex: 1 1 170px; }
+  .agenda-doctor .selector-fecha .web-boton { flex: 1 1 100px; }
+  .agenda-doctor .tabla-scroll { overflow: visible; border: 0; }
+  .agenda-doctor table,
+  .agenda-doctor tbody,
+  .agenda-doctor tbody tr.cita-agenda { display: block; width: 100%; }
+  .agenda-doctor thead { display: none; }
+  .agenda-doctor tbody tr.cita-agenda {
+    margin-bottom: 12px;
+    padding: 7px 12px;
+    border: 1px solid #e0e9eb;
+    border-radius: 13px;
+    background: #fff;
+    box-shadow: 0 5px 15px rgba(25,57,72,.04);
+  }
+  .agenda-doctor tbody tr.cita-agenda td {
+    display: grid;
+    grid-template-columns: 74px minmax(0,1fr);
+    gap: 9px;
+    padding: 10px 2px;
+    border-bottom: 1px solid #edf2f3;
+    overflow-wrap: anywhere;
+  }
+  .agenda-doctor tbody tr.cita-agenda td:last-child { border-bottom: 0; }
+  .agenda-doctor tbody tr.cita-agenda td::before { content: attr(data-label); color: #71868e; font-size: 10px; font-weight: 700; }
+  .agenda-doctor tbody tr.cita-vacia { display: block; }
+  .agenda-doctor tbody tr.cita-vacia td { display: block; padding: 22px 10px; }
+  .agenda-doctor .turnos-doctor { grid-template-columns: 1fr 1fr; }
+  .agenda-doctor .turno-doctor { min-height: 120px; padding: 13px; }
+}
+@media(max-width:420px) {
+  .agenda-anclas { grid-template-columns: 1fr; }
+  .agenda-doctor .turnos-doctor { grid-template-columns: 1fr; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .agenda-doctor *, .agenda-doctor *::before, .agenda-doctor *::after { transition-duration: .01ms !important; }
+}
+
+
