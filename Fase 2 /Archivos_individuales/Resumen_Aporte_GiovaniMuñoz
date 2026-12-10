@@ -1,0 +1,1070 @@
+SECCIONES DE CÓDIGO — ONCOPREDICT
+=================================
+
+
+Este documento reúne extractos completos de funciones y archivos de la copia final del proyecto. Este documento habla principalmente de mi aporte en el proyecto (Giovani Muñoz) y de lo que realice.
+
+En este proyecto trabajé principalmente en el backend de OncoPredict y en la conexión de la aplicación con PostgreSQL. Implementé la separación entre el sitio de la clínica, donde cualquier persona puede consultar y reservar una hora, y el portal OncoPredict, destinado a los pacientes que ya fueron incorporados por un médico. También desarrollé la lógica para administrar médicos, pacientes y citas, separar los accesos según el tipo de usuario y la especialidad, y validar los datos para evitar errores al vincular fichas. Además, trabajé en el flujo de pago de prueba, la confirmación de citas y el envío automático de correos. Finalmente, ejecuté pruebas con pytest para comprobar funciones del portal y de la agenda.
+
+
+1. SEPARACIÓN ENTRE EL PORTAL PÚBLICO DE LA CLÍNICA Y ONCOPREDICT
+=================================================================
+
+
+La Clínica muestra su portada y agenda pública. OncoPredict mantiene su ruta de acceso y portales separados.
+
+PORTADA — CLINICA.PY
+====================
+
+
+    @bp.get('/')
+    def portada():
+        return render_template('clinica_inicio.html', reserva_retomable=reserva_pendiente_retomable())
+
+
+AGENDAR — CLINICA.PY
+====================
+
+
+    @bp.get('/agendar')
+    def agendar():
+        fecha = fecha_consulta()
+        doctores = filas('SELECT id,nombre,especializacion FROM public.doctores ORDER BY nombre')
+        doctor = request.args.get('doctor', '', type=str)
+        try:
+            doctor_id = int(doctor) if doctor else None
+        except ValueError:
+            abort(400, 'Selecciona un doctor válido.')
+        with db():
+            with db().cursor() as cursor:
+                caducar(cursor)
+        reserva_retomable = reserva_pendiente_retomable()
+        horarios = filas('''SELECT d.id,d.doctor_id,m.nombre,m.especializacion,d.inicio,d.fin
+            FROM public.disponibilidad_doctores d JOIN public.doctores m ON m.id=d.doctor_id
+            WHERE d.habilitada AND d.inicio>CURRENT_TIMESTAMP
+            AND (d.inicio AT TIME ZONE 'America/Santiago')::date=%s
+            AND (%s::integer IS NULL OR d.doctor_id=%s)
+            AND NOT EXISTS (SELECT 1 FROM public.citas c
+                WHERE c.disponibilidad_id=d.id AND c.estado IN %s)
+            ORDER BY d.inicio,m.nombre''', (fecha,doctor_id,doctor_id,ACTIVAS))
+        for horario in horarios:
+            horario['inicio_local'] = horario['inicio'].astimezone(CHILE)
+            horario['fin_local'] = horario['fin'].astimezone(CHILE)
+        return render_template('clinica_agendar.html', fecha=fecha, doctores=doctores,
+                               doctor_id=doctor_id, horarios=horarios, hoy=datetime.now(CHILE).date(),
+                               reserva_retomable=reserva_retomable)
+
+
+INICIO — PORTAL.PY
+==================
+
+
+@app.route('/oncopredict')
+def inicio():
+    if session.get('rol') == 'doctor':
+        return redirect(url_for('panel_doctor'))
+    if session.get('rol') == 'paciente':
+        return redirect(url_for('panel_paciente'))
+    return render_template('inicio_v3.html')
+
+
+LOGIN — PORTAL.PY
+=================
+
+
+@app.route('/acceso/<rol>', methods=['GET', 'POST'])
+def login(rol):
+    if rol not in ('doctor', 'paciente'):
+        abort(404)
+    if request.method == 'POST':
+        tabla = 'doctores' if rol == 'doctor' else 'pacientes'
+        cuenta = filas(f'SELECT * FROM {tabla} WHERE lower(correo)=%s',
+                       (request.form.get('correo', '').strip().lower(),), una=True)
+        if cuenta and cuenta.get('password_hash') and check_password_hash(cuenta['password_hash'], request.form.get('password', '')):
+            session.clear()
+            session.update(id=cuenta['id'], rol=rol)
+            return redirect(url_for('inicio'))
+        flash('Correo o contraseña incorrectos.')
+    return render_template('acceso_v3.html', rol=rol)
+
+
+2. CUENTAS, ROLES, ESPECIALIDAD Y PROTECCIÓN DE FICHAS
+======================================================
+
+
+
+Estas funciones aplican el rol de la sesión, restringen la especialidad del médico y comprueban la relación médico-paciente.
+
+
+REQUIERE — PORTAL.PY
+====================
+
+
+def requiere(rol):
+    def decorar(funcion):
+        @wraps(funcion)
+        def protegida(*args, **kwargs):
+            if not session.get('id'):
+                return redirect(url_for('login', rol=rol))
+            if session.get('rol') != rol:
+                abort(403)
+            tabla = 'doctores' if rol == 'doctor' else 'pacientes'
+            g.cuenta = filas(f'SELECT * FROM {tabla} WHERE id=%s', (session['id'],), una=True)
+            if not g.cuenta:
+                session.clear()
+                return redirect(url_for('login', rol=rol))
+            return funcion(*args, **kwargs)
+        return protegida
+    return decorar
+
+
+PACIENTE_ASIGNADO — PORTAL.PY
+=============================
+
+
+def paciente_asignado(paciente_id):
+    paciente = filas('''SELECT p.* FROM pacientes p JOIN doctor_paciente dp
+        ON dp.paciente_id=p.id WHERE p.id=%s AND dp.doctor_id=%s''',
+        (paciente_id, g.cuenta['id']), una=True)
+    if not paciente:
+        abort(404)
+    return paciente
+
+
+PANEL_DOCTOR — PORTAL.PY
+========================
+
+
+@app.get('/doctor')
+@requiere('doctor')
+def panel_doctor():
+    return redirect(url_for('especialidad', tipo=g.cuenta['especializacion']))
+
+
+ESPECIALIDAD — PORTAL.PY
+========================
+
+
+@app.get('/doctor/<tipo>')
+@requiere('doctor')
+def especialidad(tipo):
+    if tipo != g.cuenta['especializacion']:
+        abort(403)
+    pacientes = filas('''SELECT p.id,p.rut,p.nombre,p.correo FROM pacientes p
+        JOIN doctor_paciente dp ON dp.paciente_id=p.id WHERE dp.doctor_id=%s ORDER BY p.nombre''', (g.cuenta['id'],))
+    # Dashboard de mama: historial real del doctor conectado.
+    if tipo == 'mama':
+        from dashboard_mama import resumen_mama
+        resumen = resumen_mama(filas, g.cuenta['id'])
+        return render_template('dashboard_mama.html', pacientes=pacientes, tipo=tipo, resumen=resumen)
+    if tipo == 'pulmon':
+        return render_template('dashboard_pulmon.html', pacientes=pacientes, tipo=tipo)
+    return render_template('doctor_v3.html', pacientes=pacientes, tipo=tipo)
+
+
+CREAR_DOCTOR — PORTAL.PY
+========================
+
+
+@app.cli.command('crear-doctor')
+@click.option('--nombre', prompt=True)
+@click.option('--correo', prompt=True)
+@click.option('--especializacion', type=click.Choice(['mama','pulmon']), prompt=True)
+@click.option('--password', prompt=True, hide_input=True, confirmation_prompt=True)
+def crear_doctor(nombre, correo, especializacion, password):
+    correo = correo.strip().lower()
+    if not nombre.strip() or not correo_valido(correo) or len(password) < 12:
+        raise click.ClickException('Revisa nombre, correo y contraseña (mínimo 12 caracteres).')
+    try:
+        with db():
+            with db().cursor() as cursor:
+                cursor.execute('INSERT INTO doctores(nombre,correo,password_hash,especializacion) VALUES (%s,%s,%s,%s)',
+                               (nombre.strip(),correo,generate_password_hash(password),especializacion))
+    except IntegrityError:
+        raise click.ClickException('Ya existe un doctor con ese correo.')
+    click.echo('Doctor creado.')
+
+
+3. PROGRAMACIÓN DE LA BASE DE DATOS
+===================================
+
+
+
+El esquema define tablas, relaciones, claves foráneas, estados y restricciones para médicos, pacientes, horarios, evaluaciones, citas, pagos y notificaciones.
+
+
+ESQUEMA POSTGRESQL COMPLETO
+===========================
+
+
+-- Esquema final para una base nueva. No actualiza tablas preexistentes.
+CREATE TABLE IF NOT EXISTS public.doctores (
+ id SERIAL PRIMARY KEY, nombre TEXT NOT NULL, correo TEXT NOT NULL UNIQUE,
+ password_hash TEXT NOT NULL, especializacion TEXT NOT NULL CHECK(especializacion IN ('mama','pulmon'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS doctores_correo_normalizado ON public.doctores(lower(correo));
+CREATE TABLE IF NOT EXISTS public.pacientes (
+ id SERIAL PRIMARY KEY, rut TEXT NOT NULL UNIQUE, nombre TEXT NOT NULL,
+ edad INTEGER NOT NULL CHECK(edad BETWEEN 0 AND 120), correo TEXT NOT NULL UNIQUE, password_hash TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS pacientes_correo_normalizado ON public.pacientes(lower(correo));
+CREATE TABLE IF NOT EXISTS public.doctor_paciente (
+ doctor_id INTEGER NOT NULL REFERENCES public.doctores(id),
+ paciente_id INTEGER NOT NULL REFERENCES public.pacientes(id), PRIMARY KEY(doctor_id,paciente_id)
+);
+CREATE TABLE IF NOT EXISTS public.evaluaciones (
+ id SERIAL PRIMARY KEY, paciente_id INTEGER NOT NULL, doctor_id INTEGER NOT NULL,
+ tipo TEXT NOT NULL CHECK(tipo IN ('mama','pulmon')), datos JSONB NOT NULL, resultado TEXT NOT NULL,
+ publicada BOOLEAN NOT NULL DEFAULT FALSE, creada_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(doctor_id,paciente_id) REFERENCES public.doctor_paciente(doctor_id,paciente_id)
+);
+CREATE TABLE IF NOT EXISTS public.disponibilidad_doctores (
+ id SERIAL PRIMARY KEY, doctor_id INTEGER NOT NULL REFERENCES public.doctores(id),
+ inicio TIMESTAMPTZ NOT NULL, fin TIMESTAMPTZ NOT NULL, habilitada BOOLEAN NOT NULL DEFAULT TRUE,
+ CONSTRAINT disponibilidad_duracion CHECK(fin=inicio+INTERVAL '30 minutes'),
+ CONSTRAINT disponibilidad_inicio_turno CHECK(EXTRACT(MINUTE FROM inicio AT TIME ZONE 'America/Santiago') IN (0,30) AND EXTRACT(SECOND FROM inicio)=0),
+ CONSTRAINT disponibilidad_doctor_inicio_unico UNIQUE(doctor_id,inicio),
+ CONSTRAINT disponibilidad_referencia_unica UNIQUE(id,doctor_id,inicio)
+);
+CREATE TABLE IF NOT EXISTS public.citas (
+ id SERIAL PRIMARY KEY, doctor_id INTEGER NOT NULL REFERENCES public.doctores(id),
+ paciente_id INTEGER NOT NULL REFERENCES public.pacientes(id), fecha_hora TIMESTAMPTZ NOT NULL,
+ motivo TEXT NOT NULL, estado TEXT NOT NULL DEFAULT 'pendiente'
+ CHECK(estado IN ('pendiente','confirmada','realizada','cancelada','expirada','no_asistio')),
+ observaciones TEXT, creada_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ disponibilidad_id INTEGER NOT NULL, reserva_vence_en TIMESTAMPTZ,
+ CONSTRAINT citas_disponibilidad_fk FOREIGN KEY(disponibilidad_id,doctor_id,fecha_hora)
+ REFERENCES public.disponibilidad_doctores(id,doctor_id,inicio),
+ CONSTRAINT citas_reserva_pendiente_vence CHECK(estado<>'pendiente' OR reserva_vence_en IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS citas_turno_activo_unico ON public.citas(disponibilidad_id)
+ WHERE estado IN ('pendiente','confirmada','realizada','no_asistio');
+CREATE TABLE IF NOT EXISTS public.atenciones_clinicas (
+ id SERIAL PRIMARY KEY, cita_id INTEGER UNIQUE REFERENCES public.citas(id),
+ doctor_id INTEGER NOT NULL REFERENCES public.doctores(id), paciente_id INTEGER NOT NULL REFERENCES public.pacientes(id),
+ motivo_consulta TEXT NOT NULL, notas_clinicas TEXT, indicaciones TEXT,
+ estado TEXT NOT NULL DEFAULT 'borrador' CHECK(estado IN ('borrador','finalizada')),
+ creada_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, finalizada_en TIMESTAMPTZ,
+ CHECK((estado='borrador' AND finalizada_en IS NULL) OR (estado='finalizada' AND finalizada_en IS NOT NULL))
+);
+CREATE TABLE IF NOT EXISTS public.informes_clinicos (
+ id SERIAL PRIMARY KEY, evaluacion_id INTEGER REFERENCES public.evaluaciones(id),
+ titulo TEXT NOT NULL, contenido TEXT NOT NULL, recomendaciones TEXT, archivo_pdf TEXT,
+ publicado BOOLEAN NOT NULL DEFAULT FALSE, creado_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ atencion_id INTEGER REFERENCES public.atenciones_clinicas(id),
+ estado TEXT NOT NULL DEFAULT 'borrador' CHECK(estado IN ('borrador','emitido')), emitido_en TIMESTAMPTZ,
+ CONSTRAINT informe_requiere_origen CHECK(atencion_id IS NOT NULL OR evaluacion_id IS NOT NULL),
+ CONSTRAINT informe_estado_fecha CHECK((estado='borrador' AND emitido_en IS NULL) OR (estado='emitido' AND emitido_en IS NOT NULL))
+);
+CREATE TABLE IF NOT EXISTS public.antecedentes_clinicos (
+ id SERIAL PRIMARY KEY, paciente_id INTEGER NOT NULL REFERENCES public.pacientes(id),
+ doctor_id INTEGER NOT NULL REFERENCES public.doctores(id),
+ tipo TEXT NOT NULL CHECK(tipo IN ('personal','familiar','quirurgico','alergia','medicamento','otro')),
+ descripcion TEXT NOT NULL, fecha_antecedente DATE, creado_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS public.pagos (
+ id SERIAL PRIMARY KEY, cita_id INTEGER NOT NULL REFERENCES public.citas(id),
+ orden_comercio VARCHAR(64) NOT NULL UNIQUE, proveedor VARCHAR(40) NOT NULL,
+ referencia_proveedor TEXT, monto INTEGER NOT NULL CHECK(monto>0),
+ moneda VARCHAR(3) NOT NULL DEFAULT 'CLP' CHECK(moneda='CLP'),
+ estado TEXT NOT NULL DEFAULT 'pendiente' CHECK(estado IN ('pendiente','aprobado','rechazado','cancelado','expirado','reembolsado')),
+ codigo_autorizacion TEXT, creado_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ actualizado_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, aprobado_en TIMESTAMPTZ, reembolsado_en TIMESTAMPTZ,
+ CONSTRAINT pagos_fecha_aprobacion CHECK(estado NOT IN ('aprobado','reembolsado') OR aprobado_en IS NOT NULL),
+ CONSTRAINT pagos_fecha_reembolso CHECK(estado<>'reembolsado' OR reembolsado_en IS NOT NULL),
+ CONSTRAINT pagos_referencia_unica UNIQUE(proveedor,referencia_proveedor)
+);
+CREATE INDEX IF NOT EXISTS pagos_cita_idx ON public.pagos(cita_id);
+CREATE UNIQUE INDEX IF NOT EXISTS pagos_un_aprobado_por_cita ON public.pagos(cita_id) WHERE estado='aprobado';
+CREATE TABLE IF NOT EXISTS public.notificaciones (
+ id SERIAL PRIMARY KEY, cita_id INTEGER NOT NULL REFERENCES public.citas(id), destinatario TEXT NOT NULL,
+ tipo TEXT NOT NULL CHECK(tipo IN ('confirmacion_cita','cancelacion_cita','recordatorio_cita')),
+ clave_evento TEXT NOT NULL UNIQUE, estado TEXT NOT NULL DEFAULT 'pendiente'
+ CHECK(estado IN ('pendiente','en_proceso','enviada','fallida')),
+ intentos INTEGER NOT NULL DEFAULT 0 CHECK(intentos>=0), proximo_intento_en TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+ bloqueada_en TIMESTAMPTZ, enviada_en TIMESTAMPTZ, referencia_proveedor TEXT, ultimo_error TEXT,
+ creada_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ CONSTRAINT notificacion_fecha_envio CHECK(estado<>'enviada' OR enviada_en IS NOT NULL),
+ CONSTRAINT notificacion_bloqueo CHECK(estado<>'en_proceso' OR bloqueada_en IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS notificaciones_cita_idx ON public.notificaciones(cita_id);
+CREATE INDEX IF NOT EXISTS notificaciones_pendientes_idx ON public.notificaciones(proximo_intento_en)
+ WHERE estado IN ('pendiente','fallida');
+
+
+4. CREACIÓN Y RESERVA DE PACIENTES EN LA CLÍNICA
+================================================
+
+
+
+Estos fragmentos normalizan y validan la identidad, crean una ficha nueva sin credenciales del portal y guardan una reserva temporal sin duplicar el horario.
+
+
+NORMALIZAR_RUT — CLINICA.PY
+===========================
+
+
+def normalizar_rut(valor):
+    return ''.join(valor.split()).upper().replace('.', '')
+
+
+BUSCAR_PACIENTE_RESERVA — CLINICA.PY
+====================================
+
+
+def buscar_paciente_reserva(cursor, rut, correo):
+    cursor.execute('''SELECT id,
+        regexp_replace(upper(btrim(rut)), '[.[:space:]]', '', 'g') AS rut_normalizado,
+        lower(btrim(correo)) AS correo_normalizado
+        FROM public.pacientes
+        WHERE regexp_replace(upper(btrim(rut)), '[.[:space:]]', '', 'g')=%s
+           OR lower(btrim(correo))=%s
+        ORDER BY id FOR UPDATE''', (rut, correo))
+    candidatos = cursor.fetchall()
+    if not candidatos:
+        return None
+    if len(candidatos) == 1 and candidatos[0]['rut_normalizado'] == rut and candidatos[0]['correo_normalizado'] == correo:
+        return candidatos[0]
+    raise DatosReservaError('No pudimos verificar una ficha única con estos datos. Revisa el RUT y el correo de contacto o consulta a la clínica. No necesitas iniciar sesión en OncoPredict.')
+
+
+OBTENER_PACIENTE_RESERVA — CLINICA.PY
+=====================================
+
+
+def obtener_paciente_reserva(cursor, rut, nombre, edad, correo):
+    paciente = buscar_paciente_reserva(cursor, rut, correo)
+    if paciente:
+        return paciente
+    cursor.execute('''INSERT INTO public.pacientes(rut,nombre,edad,correo,password_hash)
+        VALUES (%s,%s,%s,%s,NULL) ON CONFLICT DO NOTHING RETURNING id''', (rut,nombre,edad,correo))
+    paciente = cursor.fetchone()
+    if paciente:
+        return paciente
+    # Otra reserva pudo crear la misma ficha mientras esperábamos el INSERT.
+    paciente = buscar_paciente_reserva(cursor, rut, correo)
+    if paciente:
+        return paciente
+    raise DatosReservaError('No se pudo verificar la ficha. Revisa los datos o contacta a la clínica.')
+
+
+RESERVAR — CLINICA.PY
+=====================
+
+
+    @bp.route('/reservar/<int:horario_id>', methods=['GET','POST'])
+    def reservar(horario_id):
+        horario = filas('''SELECT d.*,m.nombre AS doctor_nombre,m.especializacion
+            FROM public.disponibilidad_doctores d JOIN public.doctores m ON m.id=d.doctor_id
+            WHERE d.id=%s AND d.habilitada AND d.inicio>CURRENT_TIMESTAMP''', (horario_id,), una=True)
+        if not horario:
+            abort(404, 'El horario ya no está disponible.')
+        horario['inicio_local'] = horario['inicio'].astimezone(CHILE)
+        if request.method == 'POST':
+            rut = normalizar_rut(request.form.get('rut',''))
+            nombre = unicodedata.normalize('NFC',' '.join(request.form.get('nombre','').split()))
+            correo = request.form.get('correo','').strip().lower()
+            edad = request.form.get('edad','')
+            motivo = request.form.get('motivo','').strip()
+            if not rut_valido(rut) or not nombre_valido(nombre) or not correo_valido(correo) or not edad.isascii() or not edad.isdigit() or not 1 <= len(edad) <= 3 or not 0 <= int(edad) <= 120 or not 3 <= len(motivo) <= 500:
+                flash('Revisa RUT, nombre, correo, edad (0–120) y motivo (3–500 caracteres).')
+            else:
+                try:
+                    with db():
+                        with db().cursor(cursor_factory=RealDictCursor) as cursor:
+                            # El bloqueo y el índice único evitan reservar dos veces el turno.
+                            cursor.execute('''SELECT id FROM public.disponibilidad_doctores
+                                WHERE id=%s AND habilitada AND inicio>CURRENT_TIMESTAMP FOR UPDATE''', (horario_id,))
+                            if not cursor.fetchone():
+                                abort(409, 'El horario ya no está disponible.')
+                            caducar(cursor, disponibilidad_id=horario_id)
+                            cursor.execute('SELECT id FROM public.citas WHERE disponibilidad_id=%s AND estado IN %s', (horario_id, ACTIVAS))
+                            if cursor.fetchone():
+                                abort(409, 'Otra persona reservó este horario. Selecciona otro.')
+                            # Reutiliza la ficha tras comparar ambos datos normalizados.
+                            # Nunca modifica nombre, correo, RUT ni credenciales existentes.
+                            paciente = obtener_paciente_reserva(cursor, rut, nombre, int(edad), correo)
+                            cursor.execute('''INSERT INTO public.citas
+                                (doctor_id,paciente_id,fecha_hora,motivo,disponibilidad_id,reserva_vence_en)
+                                VALUES (%s,%s,%s,%s,%s,CURRENT_TIMESTAMP+INTERVAL '15 minutes')
+                                RETURNING id''', (horario['doctor_id'],paciente['id'],horario['inicio'],motivo,horario_id))
+                            cita_id = cursor.fetchone()['id']
+                    session['reserva_clinica'] = cita_id
+                    respuesta = redirect(url_for('clinica.reserva_pendiente'))
+                    return configurar_cookie_reserva(respuesta, cita_id)
+                except DatosReservaError as error:
+                    flash(str(error))
+                except IntegrityError:
+                    flash('No se pudo reservar el turno. Revisa los datos o selecciona otro horario.')
+        return render_template('clinica_reservar.html', horario=horario)
+
+
+5. EVALUACIÓN E INCORPORACIÓN DEL PACIENTE A ONCOPREDICT
+========================================================
+
+
+
+El comando demo crea una ficha ficticia vinculada a un médico de pulmón. Las rutas del médico permiten registrar una evaluación y solo incorporar al paciente al portal cuando cumple las condiciones de atención.
+
+
+CREAR_PACIENTE_DEMO — PORTAL.PY
+===============================
+
+
+@app.cli.command('crear-paciente-demo')
+@click.option('--correo-doctor', prompt='Correo del doctor de pulmón')
+@click.option('--rut', prompt='RUT ficticio válido')
+@click.option('--nombre', prompt='Nombre ficticio del paciente')
+@click.option('--edad', type=click.IntRange(0, 120), prompt='Edad')
+@click.option('--correo', prompt='Correo ficticio del paciente')
+def crear_paciente_demo(correo_doctor, rut, nombre, edad, correo):
+    """Crea una ficha ficticia sin acceso y la vincula a un doctor de pulmón."""
+    correo_doctor = correo_doctor.strip().lower()
+    rut = ''.join(rut.split()).upper().replace('.', '')
+    nombre = unicodedata.normalize('NFC', ' '.join(nombre.split()))
+    correo = correo.strip().lower()
+    if not rut_valido(rut):
+        raise click.ClickException('RUT inválido. Usa el formato 12345678-5, sin puntos y con dígito verificador correcto.')
+    if not nombre_valido(nombre) or len(nombre.split()) < 2:
+        raise click.ClickException('Nombre inválido. Escribe nombre y apellido, solo con letras; ejemplo: Paciente Demo.')
+    if not correo_valido(correo):
+        raise click.ClickException('Correo inválido. Usa un correo ficticio sin espacios; ejemplo: paciente.demo@example.com.')
+    try:
+        with db():
+            with db().cursor() as cursor:
+                cursor.execute("SELECT id FROM doctores WHERE lower(correo)=%s AND especializacion='pulmon'", (correo_doctor,))
+                doctor = cursor.fetchone()
+                if not doctor:
+                    raise click.ClickException('No se encontró un doctor de pulmón con ese correo.')
+                cursor.execute('''INSERT INTO pacientes(rut,nombre,edad,correo,password_hash)
+                    VALUES (%s,%s,%s,%s,NULL) RETURNING id''', (rut,nombre,edad,correo))
+                paciente_id = cursor.fetchone()[0]
+                cursor.execute('INSERT INTO doctor_paciente(doctor_id,paciente_id) VALUES (%s,%s)',
+                               (doctor[0],paciente_id))
+    except IntegrityError:
+        raise click.ClickException('El RUT o correo ya existe. Usa otro dato ficticio o vincula la ficha existente.')
+    click.echo(f'Paciente de prueba creado y vinculado al doctor de pulmón. ID: {paciente_id}.')
+
+
+ESTADO_CITA — CLINICA.PY
+========================
+
+
+    @bp.post('/doctor/agenda/citas/<int:cita_id>/estado')
+    @requiere('doctor')
+    def estado_cita(cita_id):
+        estado=request.form.get('estado')
+        if estado not in ('realizada','no_asistio'):
+            abort(400)
+        with db():
+            with db().cursor() as cursor:
+                cursor.execute('''UPDATE public.citas SET estado=%s WHERE id=%s AND doctor_id=%s
+                    AND estado='confirmada' AND fecha_hora<=CURRENT_TIMESTAMP RETURNING id''', (estado,cita_id,g.cuenta['id']))
+                if not cursor.fetchone():
+                    abort(409,'Solo puedes cerrar una cita propia, confirmada y cuyo horario ya comenzó.')
+        return redirect(url_for('clinica.agenda_doctor',fecha=request.form.get('fecha')))
+
+
+INCORPORAR — CLINICA.PY
+=======================
+
+
+    @bp.post('/doctor/agenda/citas/<int:cita_id>/incorporar')
+    @requiere('doctor')
+    def incorporar(cita_id):
+        password=request.form.get('password','')
+        with db():
+            with db().cursor(cursor_factory=RealDictCursor) as cursor:
+                cursor.execute('''SELECT p.id,p.password_hash FROM public.citas c
+                    JOIN public.pacientes p ON p.id=c.paciente_id WHERE c.id=%s AND c.doctor_id=%s
+                    AND c.estado IN ('confirmada','realizada')
+                    AND EXISTS(SELECT 1 FROM public.pagos pa WHERE pa.cita_id=c.id AND pa.estado='aprobado')
+                    FOR UPDATE OF p''',(cita_id,g.cuenta['id']))
+                paciente=cursor.fetchone()
+                if not paciente:
+                    abort(403,'La cuenta solo puede habilitarse desde una cita propia confirmada con pago aprobado.')
+                if not paciente['password_hash']:
+                    if len(password)<12:
+                        abort(400,'La contraseña debe tener al menos 12 caracteres.')
+                    cursor.execute('UPDATE public.pacientes SET password_hash=%s WHERE id=%s',(generate_password_hash(password),paciente['id']))
+                cursor.execute('INSERT INTO public.doctor_paciente VALUES (%s,%s) ON CONFLICT DO NOTHING',(g.cuenta['id'],paciente['id']))
+        flash('Paciente incorporado a OncoPredict. Si ya tenía acceso, su contraseña se conservó.')
+        return redirect(url_for('ficha_doctor',paciente_id=paciente['id']))
+
+
+FICHA_DOCTOR — PORTAL.PY
+========================
+
+
+@app.route('/doctor/pacientes/<int:paciente_id>', methods=['GET', 'POST'])
+@requiere('doctor')
+def ficha_doctor(paciente_id):
+    paciente = paciente_asignado(paciente_id)
+    tipo = g.cuenta['especializacion']
+    if request.method == 'POST' and tipo == 'pulmon':
+        from modelo_pulmon import evaluar_pulmon, validar_entrada_pulmon
+
+        datos, errores = validar_entrada_pulmon(request.form, paciente['edad'])
+        if errores:
+            for mensaje in errores:
+                flash(mensaje)
+        else:
+            try:
+                puntaje, umbral, resultado = evaluar_pulmon(datos)
+            except Exception:
+                app.logger.exception('No se pudo ejecutar el modelo de pulmón')
+                flash('No se pudo ejecutar el modelo de pulmón. Revisa el archivo y las dependencias.')
+            else:
+                datos.update(puntaje_modelo=round(puntaje, 6), umbral_modelo=round(umbral, 6))
+                with db():
+                    with db().cursor() as cursor:
+                        cursor.execute('''INSERT INTO evaluaciones(paciente_id,doctor_id,tipo,datos,resultado)
+                            VALUES (%s,%s,%s,%s,%s)''',
+                            (paciente_id,g.cuenta['id'],tipo,Json(datos),resultado))
+                flash('Señal experimental guardada como borrador para revisión del doctor.')
+                return redirect(url_for('ficha_doctor', paciente_id=paciente_id))
+    elif request.method == 'POST':
+        if tipo != 'mama':
+            abort(403)
+        formulario = dict(request.form)
+        formulario.update(rut=paciente['rut'], nombre=paciente['nombre'], edad=str(paciente['edad']))
+        datos, errores = validar_paciente(formulario)
+        if errores:
+            for mensaje in errores.values():
+                flash(mensaje)
+        else:
+            try:
+                import joblib
+                modelo = joblib.load(BASE / 'modelo_cancer.pkl')
+                prediccion = modelo.predict([[datos[k] for k in ('radio_medio','textura_media','perimetro_medio','area_media')]])[0]
+                if prediccion not in (0, 1):
+                    raise ValueError('Clase de modelo desconocida')
+            except Exception:
+                app.logger.exception('No se pudo ejecutar el modelo de mama')
+                flash('No se pudo ejecutar el modelo. Revisa el archivo y sus dependencias.')
+            else:
+                resultado = 'ANOMALÍA MALIGNA' if prediccion == 0 else 'ANOMALÍA BENIGNA'
+                with db():
+                    with db().cursor() as cursor:
+                        cursor.execute('''INSERT INTO evaluaciones(paciente_id,doctor_id,tipo,datos,resultado)
+                            VALUES (%s,%s,%s,%s,%s)''', (paciente_id,g.cuenta['id'],tipo,Json(datos),resultado))
+                flash('Evaluación guardada como borrador. Revísala antes de publicarla.')
+                return redirect(url_for('ficha_doctor', paciente_id=paciente_id))
+    evaluaciones = filas('''SELECT * FROM evaluaciones WHERE paciente_id=%s AND doctor_id=%s
+        AND tipo=%s ORDER BY creada_en DESC,id DESC''', (paciente_id,g.cuenta['id'],tipo))
+    return render_template('ficha_v3.html', paciente=paciente, evaluaciones=evaluaciones, tipo=tipo, medico=True)
+
+
+6. FLUJO DE PAGO WEBPAY DE INTEGRACIÓN
+======================================
+
+
+
+La función registra las rutas de inicio y retorno del pago. Al recibir el resultado, valida orden, monto y cita antes de confirmar la reserva y encolar la notificación. Se omiten las credenciales de integración definidas en otra función del módulo.
+
+
+REGISTRAR_WEBPAY — WEBPAY_PRUEBA.PY
+===================================
+
+
+def registrar_webpay(bp, db, reserva_id_actual=None):
+    @bp.app_context_processor
+    def datos_webpay():
+        try:
+            monto = int(os.getenv('WEBPAY_MONTO_PRUEBA', '1000'))
+        except ValueError:
+            monto = 0
+        return {'webpay_habilitado': os.getenv('WEBPAY_PRUEBA') == '1' and 0 < monto <= 1000000,
+                'webpay_monto': monto}
+
+    @bp.post('/webpay/iniciar')
+    def webpay_iniciar():
+        config = datos_webpay()
+        cita_id = session.get('reserva_clinica') or (reserva_id_actual() if reserva_id_actual else None)
+        if not config['webpay_habilitado'] or not cita_id:
+            abort(404)
+        session['reserva_clinica'] = cita_id
+        retorno = os.getenv('WEBPAY_URL_RETORNO', 'http://127.0.0.1:5000/webpay/retorno')
+        try:
+            with db():
+                with db().cursor(cursor_factory=RealDictCursor) as cursor:
+                    cursor.execute('''SELECT id FROM public.citas WHERE id=%s AND estado='pendiente'
+                        AND reserva_vence_en>clock_timestamp() AND fecha_hora>clock_timestamp() FOR UPDATE''', (cita_id,))
+                    if not cursor.fetchone():
+                        abort(409, 'La reserva ya no está disponible para pagar.')
+                    cursor.execute('''SELECT referencia_proveedor,monto,estado FROM public.pagos
+                        WHERE cita_id=%s AND proveedor=%s AND estado IN ('pendiente','aprobado')
+                        ORDER BY id DESC LIMIT 1''', (cita_id, PROVEEDOR))
+                    pago = cursor.fetchone()
+                    if pago and pago['estado'] == 'aprobado':
+                        abort(409, 'Ya existe un pago aprobado para esta reserva.')
+                    if not pago:
+                        orden = 'CL' + secrets.token_hex(12)
+                        monto = config['webpay_monto']
+                        resultado = consultar_webpay('POST', datos={'buy_order': orden,
+                            'session_id': str(cita_id), 'amount': monto, 'return_url': retorno})
+                        token = resultado.get('token', '')
+                        if resultado.get('url') != FORMULARIO or not isinstance(token, str) or not re.fullmatch(r'[0-9a-fA-F]{64}', token):
+                            raise WebpayError('Respuesta de inicio inválida')
+                        cursor.execute('''INSERT INTO public.pagos
+                            (cita_id,orden_comercio,proveedor,referencia_proveedor,monto)
+                            VALUES (%s,%s,%s,%s,%s)''', (cita_id,orden,PROVEEDOR,token,monto))
+                        pago = {'referencia_proveedor': token, 'monto': monto}
+        except WebpayError:
+            flash('No se pudo iniciar Webpay de prueba. Inténtalo de nuevo mientras la reserva esté vigente.')
+            return redirect(url_for('clinica.reserva_pendiente'))
+        return render_template('webpay_prueba.html', formulario=FORMULARIO, pago=pago, mensaje=None)
+
+    @bp.route('/webpay/retorno', methods=['GET','POST'])
+    def webpay_retorno():
+        token = request.values.get('token_ws') or request.values.get('TBK_TOKEN', '')
+        if not re.fullmatch(r'[0-9a-fA-F]{64}', token):
+            return render_template('webpay_prueba.html', mensaje='Webpay no devolvió una referencia de pago válida.'), 400
+        try:
+            with db():
+                with db().cursor(cursor_factory=RealDictCursor) as cursor:
+                    cursor.execute('SELECT cita_id FROM public.pagos WHERE proveedor=%s AND referencia_proveedor=%s', (PROVEEDOR,token))
+                    fila = cursor.fetchone()
+                    if not fila:
+                        abort(404)
+                    # Mismo orden de bloqueo que en el inicio del pago.
+                    cursor.execute('SELECT estado FROM public.citas WHERE id=%s FOR UPDATE', (fila['cita_id'],))
+                    cursor.execute('SELECT * FROM public.pagos WHERE proveedor=%s AND referencia_proveedor=%s FOR UPDATE', (PROVEEDOR,token))
+                    pago = cursor.fetchone()
+                    if pago['estado'] == 'pendiente':
+                        resultado = consultar_webpay('GET', token)
+                        if resultado.get('status') == 'INITIALIZED' and request.values.get('token_ws'):
+                            try:
+                                resultado = consultar_webpay('PUT', token, {})
+                            except WebpayError:
+                                resultado = consultar_webpay('GET', token)
+                        estado = resultado.get('status')
+                        if (resultado.get('buy_order') != pago['orden_comercio']
+                            or resultado.get('amount') != pago['monto']
+                            or resultado.get('session_id') != str(pago['cita_id'])):
+                            raise WebpayError('La respuesta no corresponde al pago guardado')
+                        if estado == 'AUTHORIZED' and resultado.get('response_code') == 0:
+                            cursor.execute('''UPDATE public.pagos SET estado='aprobado', actualizado_en=now(),
+                                aprobado_en=now(), codigo_autorizacion=%s WHERE id=%s''', (resultado.get('authorization_code'),pago['id']))
+                            cursor.execute('''UPDATE public.citas SET estado='confirmada' WHERE id=%s AND estado='pendiente'
+                            
+                                AND reserva_vence_en>clock_timestamp() AND fecha_hora>clock_timestamp()''', (pago['cita_id'],))
+                            if cursor.rowcount == 1:
+                                cursor.execute("""
+                                INSERT INTO public.notificaciones (cita_id,destinatario,tipo,clave_evento)SELECT c.id,trim(p.correo),'confirmacion_cita',
+                                'confirmacion_cita:' || c.id::text FROM public.citas c JOIN public.pacientes p ON p.id = c.paciente_id
+                                WHERE c.id = %s
+                                ON CONFLICT (clave_evento) DO NOTHING """,
+                                (pago['cita_id'],),
+                                )
+                            pago['estado'] = 'aprobado'
+                        elif estado in ('FAILED','REVERSED','NULLIFIED'):
+                            cursor.execute("UPDATE public.pagos SET estado='rechazado',actualizado_en=now() WHERE id=%s", (pago['id'],))
+                            pago['estado'] = 'rechazado'
+                    cursor.execute('SELECT estado,disponibilidad_id FROM public.citas WHERE id=%s', (pago['cita_id'],))
+                    cita = cursor.fetchone()
+        except WebpayError:
+            return render_template('webpay_prueba.html', mensaje='No pudimos verificar el resultado con Transbank. Recarga esta página para volver a consultar.'), 503
+        if pago['estado'] == 'aprobado':
+            mensaje = ('Pago de prueba aprobado. Tu cita está confirmada.' if cita['estado'] in ('confirmada','realizada','no_asistio')
+                       else 'El pago de prueba fue aprobado, pero la reserva ya no estaba vigente. Contacta a la clínica para revisar el caso.')
+        elif pago['estado'] == 'rechazado':
+            mensaje = 'El pago de prueba fue rechazado. La cita no se confirmó.'
+        else:
+            mensaje = 'El pago de prueba sigue sin confirmación. Puedes consultar su resultado recargando esta página.'
+        return render_template('webpay_prueba.html', mensaje=mensaje, orden=pago['orden_comercio'], monto=pago['monto'],
+                               disponibilidad_id=cita['disponibilidad_id'],
+                               reserva_completada=cita['estado'] in ('confirmada','realizada','no_asistio'))
+
+
+7. CORREO DE CONFIRMACIÓN Y EJECUCIÓN AUTOMÁTICA
+================================================
+
+
+
+El comando toma avisos de la cola, envía el correo por SMTP y actualiza el estado para envío o reintento. app.py levanta un trabajador en segundo plano junto con Flask.
+
+
+ENVIAR_CONFIRMACION — CORREO_CITAS.PY
+=====================================
+
+
+@click.command('enviar-confirmacion')
+@with_appcontext
+def enviar_confirmacion():
+    """Envía el siguiente correo de confirmación pendiente."""
+    from portal import db
+
+    servidor = os.getenv('SMTP_HOST')
+    usuario = os.getenv('SMTP_USER')
+    clave = os.getenv('SMTP_PASSWORD')
+    remitente = os.getenv('SMTP_FROM') or usuario
+
+    if not all((servidor, usuario, clave, remitente)):
+        raise click.ClickException(
+            'Configura SMTP_HOST, SMTP_USER y SMTP_PASSWORD en .env.'
+        )
+
+    fallo = False
+
+    with db() as conexion:
+        with conexion.cursor(cursor_factory=RealDictCursor) as cursor:
+            cursor.execute(
+                """
+                SELECT
+                    n.id,
+                    n.destinatario,
+                    c.id AS cita_id,
+                    c.fecha_hora AT TIME ZONE 'America/Santiago' AS hora_local,
+                    d.nombre AS doctor
+                FROM public.notificaciones n
+                JOIN public.citas c ON c.id = n.cita_id
+                JOIN public.doctores d ON d.id = c.doctor_id
+                WHERE n.tipo = 'confirmacion_cita'
+                  AND n.estado IN ('pendiente', 'fallida')
+                  AND n.proximo_intento_en <= CURRENT_TIMESTAMP
+                  AND n.intentos < 5
+                  AND c.estado = 'confirmada'
+                  AND c.fecha_hora > CURRENT_TIMESTAMP
+                ORDER BY n.proximo_intento_en, n.id
+                LIMIT 1
+                FOR UPDATE OF n SKIP LOCKED
+                """
+            )
+            aviso = cursor.fetchone()
+
+            if aviso is None:
+                click.echo('No hay confirmaciones listas para enviar.')
+                return
+
+            fecha = aviso['hora_local'].strftime('%d/%m/%Y a las %H:%M')
+            mensaje = EmailMessage()
+            mensaje['From'] = remitente
+            mensaje['To'] = aviso['destinatario']
+            mensaje['Subject'] = f"Confirmación de cita #{aviso['cita_id']}"
+            mensaje.set_content(
+                f"Tu cita #{aviso['cita_id']} está confirmada.\n\n"
+                f"Profesional: {aviso['doctor']}\n"
+                f"Fecha y hora: {fecha} (hora de Santiago)\n\n"
+                f"{os.getenv('CLINICA_NOMBRE', 'Clínica Onco')}"
+            )
+
+            try:
+                with smtplib.SMTP(servidor, 587, timeout=15) as smtp:
+                    smtp.starttls(context=ssl.create_default_context())
+                    smtp.login(usuario, clave)
+                    smtp.send_message(mensaje)
+            except (OSError, smtplib.SMTPException):
+                fallo = True
+                cursor.execute(
+                    """
+                    UPDATE public.notificaciones
+                    SET estado = 'fallida',
+                        intentos = intentos + 1,
+                        ultimo_error = 'Falló el envío SMTP',
+                        proximo_intento_en = CURRENT_TIMESTAMP
+                            + INTERVAL '5 minutes'
+                    WHERE id = %s
+                    """,
+                    (aviso['id'],),
+                )
+            else:
+                cursor.execute(
+                    """
+                    UPDATE public.notificaciones
+                    SET estado = 'enviada',
+                        intentos = intentos + 1,
+                        enviada_en = CURRENT_TIMESTAMP,
+                        ultimo_error = NULL
+                    WHERE id = %s
+                    """,
+                    (aviso['id'],),
+                )
+
+    if fallo:
+        raise click.ClickException(
+            'Falló el envío SMTP. Revisa la configuración. '
+            'El aviso podrá reintentarse en cinco minutos, hasta cinco intentos.'
+        )
+
+    click.echo(f"El servidor SMTP aceptó el correo de la cita #{aviso['cita_id']}.")
+
+
+INICIO FLASK Y TRABAJADOR DE CORREOS
+====================================
+
+
+from threading import Event, Thread
+
+from click import ClickException
+
+from portal import app
+
+
+def procesar_correos(detener):
+    while not detener.is_set():
+        try:
+            with app.app_context():
+                app.cli.main(
+                    args=["enviar-confirmacion"],
+                    standalone_mode=False,
+                )
+        except ClickException as error:
+            app.logger.warning("Correo de confirmación: %s", error.format_message())
+        except Exception:
+            app.logger.exception("Error al procesar la cola de correos")
+
+        detener.wait(10)
+
+
+if __name__ == "__main__":
+    detener = Event()
+    trabajador = Thread(
+        target=procesar_correos,
+        args=(detener,),
+        name="trabajador-correos",
+        daemon=True,
+    )
+    trabajador.start()
+
+    try:
+        app.run(use_reloader=False)
+    finally:
+        detener.set()
+
+
+8. GENERACIÓN DEL INFORME PDF DE PULMÓN
+=======================================
+
+
+
+El médico puede solicitar el PDF del paciente autorizado. El generador compone una ficha de apoyo en memoria con datos del paciente y la evaluación disponible.
+
+
+DESCARGAR_INFORME_PULMON — PORTAL.PY
+====================================
+
+
+@app.get('/doctor/pacientes/<int:paciente_id>/informe-pulmon.pdf')
+@requiere('doctor')
+def descargar_informe_pulmon(paciente_id):
+    if g.cuenta['especializacion'] != 'pulmon':
+        abort(403)
+    paciente = paciente_asignado(paciente_id)
+    evaluacion = filas('''SELECT datos,resultado FROM evaluaciones
+        WHERE paciente_id=%s AND doctor_id=%s AND tipo='pulmon'
+        ORDER BY creada_en DESC,id DESC LIMIT 1''', (paciente_id,g.cuenta['id']), una=True)
+    from informe_pulmon import generar_informe_pulmon
+    archivo = generar_informe_pulmon(paciente, g.cuenta, evaluacion)
+    respuesta = send_file(archivo, mimetype='application/pdf', as_attachment=True,
+                          download_name=f'informe_pulmon_paciente_{paciente_id}.pdf')
+    respuesta.headers['Cache-Control'] = 'no-store'
+    return respuesta
+
+
+GENERAR_INFORME_PULMON — INFORME_PULMON.PY
+==========================================
+
+
+def generar_informe_pulmon(paciente, doctor, evaluacion=None):
+    """Construye el PDF en memoria para un paciente ya autorizado por la ruta."""
+    salida = BytesIO()
+    doc = SimpleDocTemplate(salida, pagesize=A4, leftMargin=19*mm, rightMargin=19*mm,
+                            topMargin=16*mm, bottomMargin=16*mm, title='Ficha de apoyo - pulmón')
+    estilos = getSampleStyleSheet()
+    estilos.add(ParagraphStyle(name='OncoTitulo', parent=estilos['Title'], fontName='Helvetica-Bold',
+                               fontSize=18, leading=22, textColor=VERDE, spaceAfter=7))
+    estilos.add(ParagraphStyle(name='OncoSeccion', parent=estilos['Heading2'], fontSize=11,
+                               leading=14, textColor=VERDE, spaceBefore=13, spaceAfter=7))
+    estilos.add(ParagraphStyle(name='OncoTexto', parent=estilos['BodyText'], fontSize=9, leading=13))
+    estilos.add(ParagraphStyle(name='OncoNota', parent=estilos['BodyText'], fontSize=8,
+                               leading=12, textColor=GRIS))
+
+    def par(valor, estilo='OncoTexto'):
+        return Paragraph(escape(str(valor if valor is not None else 'No registrado')), estilos[estilo])
+
+    def tabla(filas):
+        t = Table([[par(k, 'OncoNota'), par(v)] for k, v in filas], colWidths=[51*mm, 119*mm])
+        t.setStyle(TableStyle([
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 8), ('RIGHTPADDING', (0, 0), (-1, -1), 8),
+            ('TOPPADDING', (0, 0), (-1, -1), 3.5), ('BOTTOMPADDING', (0, 0), (-1, -1), 3.5),
+            ('LINEBELOW', (0, 0), (-1, -1), .4, BORDE),
+        ]))
+        return t
+
+    hoy = datetime.now(CHILE).strftime('%d/%m/%Y %H:%M')
+    contenido = [
+        par('ONCOPREDICT · FICHA DE APOYO', 'OncoNota'), Spacer(1, 4*mm),
+        par('Evaluación de pulmón', 'OncoTitulo'),
+        par(f'Generado el {hoy}, hora de Santiago.', 'OncoNota'), Spacer(1, 5*mm),
+        HRFlowable(width='100%', thickness=1, color=BORDE),
+        par('Paciente y profesional', 'OncoSeccion'),
+        tabla([('Paciente', paciente['nombre']), ('RUT', paciente['rut']),
+               ('Edad registrada', f"{paciente['edad']} años"), ('Correo', paciente['correo']),
+               ('Doctor', doctor['nombre'])]),
+        par('Factores registrados', 'OncoSeccion'),
+    ]
+    datos = evaluacion.get('datos') if evaluacion else None
+    presentes = [(etiqueta, VALORES_ES.get(datos[clave], datos[clave]))
+                 for clave, etiqueta in VARIABLES if isinstance(datos, dict) and clave in datos]
+    contenido.append(tabla(presentes) if presentes else par('Aún no hay factores de pulmón registrados para este paciente.'))
+    contenido.append(par('Resultado experimental', 'OncoSeccion'))
+    contenido.append(par(evaluacion['resultado'] if evaluacion else 'Sin resultado del modelo registrado.'))
+    if isinstance(datos, dict) and 'puntaje_modelo' in datos and 'umbral_modelo' in datos:
+        contenido.append(par(f"Puntaje técnico: {datos['puntaje_modelo']:.3f} · "
+                             f"Umbral aplicado: {datos['umbral_modelo']:.3f}"))
+    contenido.extend([
+        Spacer(1, 3*mm),
+        par('El prototipo académico obtuvo 7 % de precisión y 66 % de recall para la clase positiva en prueba. '
+            'Su salida no confirma ni descarta cáncer y no es una probabilidad clínica.', 'OncoNota'),
+        par('Evaluación del doctor', 'OncoSeccion'),
+        par('Hallazgos, exámenes revisados y plan de seguimiento:', 'OncoNota'),
+        Spacer(1, 15*mm), HRFlowable(width='100%', thickness=.5, color=BORDE),
+        Spacer(1, 7*mm), HRFlowable(width='100%', thickness=.5, color=BORDE),
+        Spacer(1, 8*mm), par('Firma / identificación del doctor: ____________________________________'),
+    ])
+
+    def pie(canvas, pagina):
+        canvas.saveState()
+        canvas.setFont('Helvetica', 8)
+        canvas.setFillColor(GRIS)
+        canvas.drawCentredString(A4[0]/2, 11*mm, f'OncoPredict · Proyecto académico · Página {pagina.page}')
+        canvas.restoreState()
+
+    doc.build(contenido, onFirstPage=pie, onLaterPages=pie)
+    salida.seek(0)
+    return salida
+
+
+9. PRUEBAS AUTOMATIZADAS CON PYTEST
+===================================
+
+
+
+Estos tests comprueban que una reserva pública no cree credenciales de OncoPredict, que las fichas cruzadas se rechazan, que dos solicitudes no ocupan el mismo turno y que roles y resultados se mantienen aislados.
+
+
+TEST_RESERVA_SIN_CREDENCIALES_NI_PROGRAMA — TESTS/TEST_CLINICA.PY
+=================================================================
+
+
+def test_reserva_sin_credenciales_ni_programa(estado):
+    id,inicio=turno(estado)
+    c=app.test_client()
+    r=post(c,f'/reservar/{id}',DATOS)
+    assert r.status_code==302
+    assert c.get('/reserva-pendiente').status_code==200
+    with estado.cursor() as sql:
+        sql.execute('SELECT password_hash FROM pacientes WHERE rut=%s',(DATOS['rut'],))
+        assert sql.fetchone()[0] is None
+        sql.execute('SELECT count(*) FROM doctor_paciente')
+        assert sql.fetchone()[0]==0
+        sql.execute('SELECT estado FROM citas')
+        assert sql.fetchone()[0]=='pendiente'
+        sql.execute('SELECT count(*) FROM pagos')
+        assert sql.fetchone()[0]==0
+    respuesta=post(c,'/acceso/paciente',{'correo':DATOS['correo'],'password':PASSWORD})
+    assert respuesta.status_code==200
+    assert b'incorrectos' in respuesta.data
+    assert app.test_client().get('/reserva-pendiente').status_code==302
+
+
+TEST_VALIDACION_Y_NO_SOBRESCRIBE_PACIENTE — TESTS/TEST_CLINICA.PY
+=================================================================
+
+
+def test_validacion_y_no_sobrescribe_paciente(estado):
+    id,_=turno(estado)
+    c=app.test_client()
+    assert post(c,f'/reservar/{id}',{**DATOS,'nombre':'Juan123'}).status_code==200
+    assert post(c,f'/reservar/{id}',{**DATOS,'rut':'11111111-1','correo':'otro@test.cl'}).status_code==409
+    assert post(c,f'/reservar/{id}',{**DATOS,'rut':'11111111-1','correo':'existente@test.cl'}).status_code==302
+    with estado.cursor() as sql:
+        sql.execute("SELECT nombre,password_hash IS NOT NULL FROM pacientes WHERE rut='11111111-1'")
+        assert sql.fetchone()==('Paciente Existente',True)
+
+
+TEST_DOS_RESERVAS_SIMULTANEAS — TESTS/TEST_CLINICA.PY
+=====================================================
+
+
+def test_dos_reservas_simultaneas(estado):
+    id,_=turno(estado)
+    barrera=Barrier(2)
+    def reservar():
+        cliente=app.test_client()
+        with cliente.session_transaction() as s:
+            s['csrf']='concurrencia'
+        barrera.wait(timeout=10)
+        return cliente.post(f'/reservar/{id}',data={'csrf':'concurrencia',**DATOS}).status_code
+    with ThreadPoolExecutor(max_workers=2) as ejecutor:
+        respuestas=list(ejecutor.map(lambda _:reservar(),range(2)))
+    assert sorted(respuestas)==[302,409]
+    with estado.cursor() as sql:
+        sql.execute("SELECT count(*) FROM citas WHERE estado='pendiente'")
+        assert sql.fetchone()[0]==1
+
+
+TEST_INCORPORACION_REQUIERE_ATENCION_CONFIRMADA — TESTS/TEST_CLINICA.PY
+=======================================================================
+
+
+def test_incorporacion_requiere_atencion_confirmada(estado):
+    id,inicio=turno(estado,pasado=True)
+    with estado:
+        with estado.cursor() as sql:
+            sql.execute('INSERT INTO citas(doctor_id,paciente_id,fecha_hora,motivo,estado,disponibilidad_id) VALUES (1,1,%s,%s,%s,%s) RETURNING id',(inicio,'Consulta','confirmada',id))
+            cita=sql.fetchone()[0]
+    assert post(cliente_doctor(2),f'/doctor/agenda/citas/{cita}/incorporar').status_code==403
+    assert post(cliente_doctor(),f'/doctor/agenda/citas/{cita}/incorporar').status_code==302
+    with estado.cursor() as sql:
+        sql.execute('SELECT count(*) FROM doctor_paciente WHERE doctor_id=1 AND paciente_id=1')
+        assert sql.fetchone()[0]==1
+    assert post(cliente_doctor(),f'/doctor/agenda/citas/{cita}/estado',{'estado':'realizada'}).status_code==302
+    assert post(cliente_doctor(),f'/doctor/agenda/citas/{cita}/estado',{'estado':'confirmada'}).status_code==400
+
+
+TEST_LOGINS_ROLES_Y_ESPECIALIDAD — TESTS/TEST_PORTAL.PY
+=======================================================
+
+
+def test_logins_roles_y_especialidad(estado):
+    cliente = app.test_client()
+    assert cliente.get('/doctor').status_code == 302
+    assert entrar(cliente,'doctor','mama@test.cl').status_code == 200
+    assert cliente.get('/doctor/pulmon').status_code == 403
+    assert cliente.get('/paciente').status_code == 403
+    assert cliente.get('/doctor/pacientes/2').status_code == 404
+    assert cliente.get('/registro').status_code == 404
+    assert enviar(cliente,'/salir').status_code == 200
+    assert entrar(cliente,'paciente','ana@test.cl').status_code == 200
+    assert cliente.get('/doctor/mama').status_code == 403
+    assert cliente.get('/doctor/pacientes/nuevo').status_code == 403
+    assert enviar(cliente,'/doctor/evaluaciones/1/publicar').status_code == 403
+
+
+TEST_BORRADOR_PUBLICACION_Y_AISLAMIENTO — TESTS/TEST_PORTAL.PY
+==============================================================
+
+
+def test_borrador_publicacion_y_aislamiento(estado,monkeypatch):
+    monkeypatch.setitem(sys.modules,'joblib',SimpleNamespace(load=lambda ruta:SimpleNamespace(predict=lambda datos:[0])))
+    doctor = app.test_client()
+    entrar(doctor,'doctor','mama@test.cl')
+    respuesta = enviar(doctor,'/doctor/pacientes/1',{'radio_medio':'10','textura_media':'12','perimetro_medio':'60','area_media':'200'})
+    assert b'ANOMAL' in respuesta.data
+    paciente = app.test_client()
+    entrar(paciente,'paciente','ana@test.cl')
+    assert b'ANOMAL' not in paciente.get('/paciente').data
+    otro_doctor = app.test_client()
+    entrar(otro_doctor,'doctor','otro@test.cl')
+    assert enviar(otro_doctor,'/doctor/evaluaciones/1/publicar').status_code == 404
+    assert enviar(doctor,'/doctor/evaluaciones/1/publicar').status_code == 200
+    assert b'ANOMAL' in paciente.get('/paciente').data
+    otro_paciente = app.test_client()
+    entrar(otro_paciente,'paciente','otra@test.cl')
+    assert b'ANOMAL' not in otro_paciente.get('/paciente').data
+
+
+La ejecución final registrada en la terminal recopiló 15 pruebas y finalizó con 15 passed.
